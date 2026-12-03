@@ -11,7 +11,7 @@ import {
 import { useRequest } from "../hooks/useRequest";
 import VideoCard from "./VideoCard";
 import FavoriteGridCard from "./FavoriteGridCard";
-import LiveGridCard from "./LiveGridCard";
+import LiveGridCard, { parseLiveRoom } from "./LiveGridCard";
 import { vscode } from "../utils/vscode";
 
 import InfiniteScroll from "react-infinite-scroll-component";
@@ -449,7 +449,7 @@ export default function DouyinApp() {
       lastAutoPrefetchRef.current = key;
       fetchFollowingFeed();
     }
-  }, [activeIndex, list.length, activeTab, fetchRecommendFeed, fetchFollowingFeed]);
+  }, [activeIndex, list.length, activeTab, fetchRecommendFeed,        fetchFollowingFeed]);
 
   // 监听 VS Code 刷新事件
   useEffect(() => {
@@ -549,7 +549,8 @@ export default function DouyinApp() {
   }, [list.length, requestPlayback]);
 
   const isAuthorPlaybackOpen = authorWorks?.playIndex !== null && authorWorks?.playIndex !== undefined;
-  const isExclusivePlayerOpen = Boolean(overlayVideo) || Boolean(isAuthorPlaybackOpen);
+  const isOverlayPlaybackOpen = Boolean(overlayVideo) && !isAuthorPlaybackOpen;
+  const isExclusivePlayerOpen = Boolean(overlayVideo) || Boolean(authorWorks);
 
   const toggleMute = () => {
     setIsMuted((prev) => !prev);
@@ -559,16 +560,63 @@ export default function DouyinApp() {
   const getAuthorSecUid = (author: any) =>
     author?.sec_uid || author?.sec_user_id || author?.secUid || "";
 
-  const openLiveRoom = async (aweme: any) => {
-    let playable = aweme;
-    try {
-      const rawdata = aweme?.cell_room?.rawdata;
-      const room = typeof rawdata === "string" ? JSON.parse(rawdata) : rawdata;
-      const webRid = room?.owner?.web_rid || room?.web_rid;
-      if (webRid) {
-        const response = await request("DY_GET_PLAYABLE_LIVE", { web_rid: webRid });
-        playable = response?.aweme || aweme;
+  const findWebRid = (value: any, depth = 0): string => {
+    if (!value || depth > 8) return "";
+    if (typeof value === "string") {
+      if (/^[{"[]/.test(value.trim())) {
+        try {
+          return findWebRid(JSON.parse(value), depth + 1);
+        } catch {
+          return "";
+        }
       }
+      return "";
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        const found = findWebRid(item, depth + 1);
+        if (found) return found;
+      }
+      return "";
+    }
+    if (typeof value === "object") {
+      for (const key of ["webRid", "web_rid"]) {
+        const candidate = (value as any)[key];
+        if (typeof candidate === "string" || typeof candidate === "number") {
+          return String(candidate);
+        }
+      }
+      for (const child of Object.values(value)) {
+        const found = findWebRid(child, depth + 1);
+        if (found) return found;
+      }
+    }
+    return "";
+  };
+
+  const openLiveRoom = async (aweme: any) => {
+    try {
+      const room = parseLiveRoom(aweme);
+      const webRid =
+        aweme?.webRid ||
+        findWebRid(aweme) ||
+        room?.owner?.web_rid ||
+        room?.web_rid ||
+        aweme?.author?.web_rid ||
+        "";
+      const roomId = aweme?.roomId || room?.id_str || room?.id || room?.room_id || "";
+      if (!webRid && !roomId) {
+        messageApi.warning("该直播间缺少房间 ID，暂时无法播放");
+        return;
+      }
+      const response = await request("DY_GET_PLAYABLE_LIVE", {
+        web_rid: webRid,
+        room_id: roomId ? String(roomId) : "",
+      });
+      const playable =
+        response?.aweme ||
+        (response?.room ? { ...aweme, liveRoom: response.room } : null);
+      if (!playable) throw new Error("直播间暂无可播放线路");
       pausePlayback(false);
       setOverlayVideo(playable);
       resumeFromUserGesture();
@@ -638,6 +686,7 @@ export default function DouyinApp() {
 
   const openAuthorWorks = useCallback((author: any) => {
     pausePlayback(false);
+    setOverlayVideo(null);
     setAuthorWorks({
       author,
       list: [],
@@ -924,7 +973,10 @@ export default function DouyinApp() {
                     <FavoriteGridCard
                       key={`search-${item.aweme_id || item.id}-${index}`}
                       aweme={item}
-                      onClick={() => setOverlayVideo(item)}
+                      onClick={() => {
+                        if (parseLiveRoom(item)) void openLiveRoom(item);
+                        else setOverlayVideo(item);
+                      }}
                     />
                   ))}
                 </div>
@@ -1012,10 +1064,10 @@ export default function DouyinApp() {
           </button>
           <VideoCard
             aweme={overlayVideo}
-            isActive={true}
+            isActive={isOverlayPlaybackOpen}
             isMuted={isMuted}
             onToggleMute={toggleMute}
-            shouldPlay={true}
+            shouldPlay={shouldPlay && isOverlayPlaybackOpen}
             playSignal={playbackToken}
             playReason="user"
             userActivated={userActivatedRef.current}

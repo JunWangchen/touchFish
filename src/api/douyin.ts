@@ -89,6 +89,117 @@ const liveRoomToAweme = (room: any) => ({
   statistics: {},
 });
 
+const looksLikeDouyinLiveRoom = (value: any) =>
+  Boolean(
+    value &&
+      typeof value === "object" &&
+      (value.owner ||
+        value.web_rid ||
+        value.status != null ||
+        value.stream_url ||
+        value.id_str ||
+        value.title),
+  );
+
+const parseDouyinLiveRoom = (aweme: any) => {
+  const candidates = [
+    aweme?.liveRoom,
+    aweme?.live_room,
+    aweme?.cellRoom,
+    aweme?.cell_room,
+  ];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    let parsed: any = candidate;
+    if (typeof parsed === "string") {
+      try {
+        parsed = JSON.parse(parsed);
+      } catch {
+        continue;
+      }
+    }
+    if (parsed && typeof parsed === "object") {
+      const rawdata = parsed.rawdata;
+      if (rawdata) {
+        try {
+          parsed = typeof rawdata === "string" ? JSON.parse(rawdata) : rawdata;
+        } catch {
+          continue;
+        }
+      }
+      if (looksLikeDouyinLiveRoom(parsed)) return parsed;
+    }
+  }
+  return null;
+};
+
+const findDouyinWebRid = (value: any, depth = 0): string => {
+  if (!value || depth > 8) return "";
+  if (typeof value === "string") {
+    if (/^[{"[]/.test(value.trim())) {
+      try {
+        return findDouyinWebRid(JSON.parse(value), depth + 1);
+      } catch {
+        return "";
+      }
+    }
+    return "";
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findDouyinWebRid(item, depth + 1);
+      if (found) return found;
+    }
+    return "";
+  }
+  if (typeof value === "object") {
+    for (const key of ["webRid", "web_rid"]) {
+      const candidate = (value as any)[key];
+      if (typeof candidate === "string" || typeof candidate === "number") {
+        return String(candidate);
+      }
+    }
+    for (const child of Object.values(value)) {
+      const found = findDouyinWebRid(child, depth + 1);
+      if (found) return found;
+    }
+  }
+  return "";
+};
+
+const getDouyinLiveWebRid = (aweme: any) => {
+  const room = parseDouyinLiveRoom(aweme);
+  return (
+    aweme?.webRid ||
+    findDouyinWebRid(aweme) ||
+    room?.owner?.web_rid ||
+    room?.web_rid ||
+    aweme?.author?.web_rid ||
+    ""
+  );
+};
+
+const isDouyinLiveSearchItem = (aweme: any) =>
+  Boolean(
+    aweme?.liveRoom ||
+      aweme?.live_room ||
+      aweme?.cellRoom ||
+      aweme?.cell_room ||
+      aweme?.aweme_type === 101 ||
+      parseDouyinLiveRoom(aweme),
+  );
+
+const hasDouyinVideoPlaySource = (aweme: any) => {
+  const video = aweme?.video;
+  return Boolean(
+    video &&
+      (video?.play_addr_h264?.url_list?.length ||
+        video?.play_addr?.url_list?.length ||
+        video?.play_addr_265?.url_list?.length ||
+        video?.bit_rate?.length),
+  );
+};
+
 export const getOrSetDouyinCookie = async () => {
   return await getOrSetCookie("douyinCookie", "请输入抖音Cookie（可在浏览器登录douyin.com后通过控制台抓取）");
 };
@@ -223,8 +334,8 @@ export const getDouyinUserPosts = async (
   maxCursor: number = 0,
 ) => {
   try {
-    const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36";
-    const params = new URLSearchParams({
+    const cookie = await getOrSetDouyinCookie();
+    const baseParams = new URLSearchParams({
       device_platform: "webapp",
       aid: "6383",
       channel: "channel_pc_web",
@@ -233,30 +344,57 @@ export const getDouyinUserPosts = async (
       count: "18",
       publish_video_strategy_type: "2",
       pc_client_type: "1",
-      version_code: "170400",
-      version_name: "17.4.0",
+      version_code: "190600",
+      version_name: "19.6.0",
       cookie_enabled: "true",
       browser_language: "zh-CN",
       browser_platform: "Win32",
       browser_name: "Chrome",
-      browser_version: "129.0.0.0",
+      browser_version: "150.0.0.0",
       browser_online: "true",
       engine_name: "Blink",
-      engine_version: "129.0.0.0",
+      engine_version: "109.0",
       os_name: "Windows",
       os_version: "10",
       platform: "PC",
+      webid: generateDouyinWebId(),
+      msToken: getDouyinMsToken(cookie),
     });
-    const apiPath = `https://www.douyin.com/aweme/v1/web/aweme/post/?${params.toString()}`;
+    const extraHeaders = {
+      Referer: `https://www.douyin.com/user/${secUserId}`,
+      "x-tt-argus": "1",
+    };
+    const buildUrl = (useAbogus: boolean) => {
+      const params = new URLSearchParams(baseParams.toString());
+      if (useAbogus) {
+        params.set(
+          "a_bogus",
+          abogus(params.toString(), "", {
+            env: { userAgent: DOUYIN_UA, platform: "Win32" },
+          }),
+        );
+      }
+      return `https://www.douyin.com/aweme/v1/web/aweme/post/?${params.toString()}`;
+    };
+    const isValid = (body: any) =>
+      body?.status_code === 0 && Array.isArray(body.aweme_list);
 
-    const signedUrl = signDouyinUrl(apiPath, ua);
-    const headers = await getDouyinHeaders({
-      "User-Agent": ua,
-      "Referer": `https://www.douyin.com/user/${secUserId}`,
-    });
-
-    const response = await axios.get(signedUrl, { headers });
-    return response.data;
+    let body: any = null;
+    try {
+      body = (await signedGet(buildUrl(true), extraHeaders, true)).data || {};
+    } catch (error: any) {
+      if (error?.response?.status !== 403) throw error;
+    }
+    if (!isValid(body) || body.aweme_list.length === 0) {
+      try {
+        const fallback = (await signedGet(buildUrl(false), extraHeaders)).data || {};
+        if (isValid(fallback) && fallback.aweme_list.length) body = fallback;
+        else if (!body) body = fallback;
+      } catch (error: any) {
+        if (!body) throw error;
+      }
+    }
+    return body;
   } catch (error: any) {
     showError(`获取抖音作者作品失败: ${error.message}`);
     return {
@@ -566,36 +704,62 @@ export const getDouyinFollowedLiveRooms = async () => {
   };
 };
 
-export const getDouyinPlayableLiveRoom = async (webRid: string) => {
-  const params = new URLSearchParams({
-    aid: "6383",
-    app_name: "douyin_web",
-    live_id: "1",
-    device_platform: "web",
-    language: "zh-CN",
-    browser_language: "zh-CN",
-    browser_platform: "Win32",
-    browser_name: "Chrome",
-    browser_version: "151.0.0.0",
-    web_rid: webRid,
-    msToken: "",
-  });
-  const response = await signedGet(
-    `https://live.douyin.com/webcast/room/web/enter/?${params.toString()}`,
-    {
-      Referer: `https://live.douyin.com/${webRid}`,
-      Origin: "https://live.douyin.com",
-    },
-  );
-  const payload = response.data;
+export const getDouyinPlayableLiveRoom = async (
+  webRid: string,
+  roomId: string = "",
+) => {
+  const fetchRoom = async (useRoomId: boolean) => {
+    const params = new URLSearchParams({
+      aid: "6383",
+      app_name: "douyin_web",
+      live_id: "1",
+      device_platform: "web",
+      language: "zh-CN",
+      browser_language: "zh-CN",
+      browser_platform: "Win32",
+      browser_name: "Chrome",
+      browser_version: "151.0.0.0",
+      msToken: "",
+    });
+    if (useRoomId) {
+      if (roomId) params.set("room_id", roomId);
+      if (webRid) params.set("web_rid", webRid);
+    } else if (webRid) {
+      params.set("web_rid", webRid);
+    }
+    const target = useRoomId ? roomId || webRid : webRid;
+    const response = await signedGet(
+      `https://live.douyin.com/webcast/room/web/enter/?${params.toString()}`,
+      {
+        Referer: `https://live.douyin.com/${target}`,
+        Origin: "https://live.douyin.com",
+      },
+    );
+    return response.data || {};
+  };
+
+  let payload = await fetchRoom(false);
+  if (
+    (payload.status_code !== 0 || !payload.data?.data?.[0]) &&
+    roomId &&
+    roomId !== webRid
+  ) {
+    try {
+      payload = await fetchRoom(true);
+    } catch {
+      // 保留第一次请求的错误信息
+    }
+  }
+
   const rawRoom = payload.data?.data?.[0];
+  const resolvedWebRid = rawRoom?.web_rid || webRid;
   const room = rawRoom
     ? {
         ...rawRoom,
-        web_rid: rawRoom.web_rid || webRid,
+        web_rid: resolvedWebRid,
         owner: {
           ...rawRoom.owner,
-          web_rid: rawRoom.owner?.web_rid || webRid,
+          web_rid: rawRoom.owner?.web_rid || resolvedWebRid,
         },
       }
     : null;
@@ -744,21 +908,47 @@ export const searchDouyinVideo = async (
       };
     }
 
-    // 综合搜索结果里混有用户/直播/图集等条目，只保留可播放的视频
+    // 综合搜索结果里混有用户/直播/图集等条目，只保留可播放的视频或可换流的直播
     const sourceList = Array.isArray(body.data)
       ? body.data
       : Array.isArray(body.aweme_list)
         ? body.aweme_list
         : [];
     const awemeList = sourceList
-      .map((item: any) => item?.aweme_info || item)
-      .filter((item: any) => item?.aweme_id);
+      .map((item: any, index: number) => {
+        const aweme = item?.aweme_info || item;
+        if (isDouyinLiveSearchItem(aweme)) {
+          const room = parseDouyinLiveRoom(aweme) || {};
+          const webRid = getDouyinLiveWebRid(aweme);
+          const roomId = room?.id_str || room?.id || room?.room_id || "";
+          return {
+            ...aweme,
+            aweme_id:
+              aweme?.aweme_id ||
+              `live-${webRid || roomId || offset + index}`,
+            aweme_type: 101,
+            liveRoom: room,
+            webRid,
+            roomId: roomId ? String(roomId) : "",
+          };
+        }
+        return {
+          ...aweme,
+          aweme_id: aweme?.aweme_id || `search-${offset}-${index}`,
+        };
+      })
+      .filter(
+        (item: any) =>
+          Boolean(item?.liveRoom) ||
+          Boolean(parseDouyinLiveRoom(item)) ||
+          hasDouyinVideoPlaySource(item),
+      );
 
     return {
       status_code: 0,
       status_msg:
         awemeList.length === 0
-          ? `接口返回 ${resultCount(body)} 条数据，未解析出视频`
+          ? `接口返回 ${resultCount(body)} 条数据，未解析出视频或直播`
           : undefined,
       aweme_list: awemeList,
       cursor: body.cursor ?? offset + count,

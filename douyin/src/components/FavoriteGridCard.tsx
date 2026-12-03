@@ -1,4 +1,5 @@
 import { HeartFilled, HeartOutlined } from "@ant-design/icons";
+import { parseLiveRoom } from "./LiveGridCard";
 
 interface FavoriteGridCardProps {
   aweme: any;
@@ -8,7 +9,14 @@ interface FavoriteGridCardProps {
 
 export default function FavoriteGridCard({ aweme, onClick, liked = false }: FavoriteGridCardProps) {
   const { desc, video, statistics } = aweme;
-  const coverUrl = video?.cover?.url_list?.[0] || "";
+  const room = parseLiveRoom(aweme);
+  const owner = room?.owner || aweme?.author;
+  const coverUrl =
+    room?.cover?.url_list?.[0] ||
+    video?.cover?.url_list?.[0] ||
+    owner?.avatar_thumb?.url_list?.[0] ||
+    "";
+  const title = room?.title || desc || "无描述";
 
   const formatCount = (count: number) => {
     if (!count) return "0";
@@ -20,6 +28,7 @@ export default function FavoriteGridCard({ aweme, onClick, liked = false }: Favo
 
   return (
     <div className="dy-grid-card" onClick={onClick}>
+      {room ? <span className="live-grid-badge">直播</span> : null}
       {coverUrl ? (
         <img
           src={coverUrl}
@@ -30,7 +39,7 @@ export default function FavoriteGridCard({ aweme, onClick, liked = false }: Favo
         />
       ) : null}
       <div className="grid-info-bar">
-        <div className="grid-title">{desc || "无描述"}</div>
+        <div className="grid-title">{title}</div>
         <div className="grid-stats">
           {liked ? (
             <HeartFilled style={{ color: "#fe2c55" }} />

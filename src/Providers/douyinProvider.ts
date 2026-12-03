@@ -181,10 +181,20 @@ export class DouyinProvider extends BaseWebviewProvider {
         break;
       }
       case "DY_GET_PLAYABLE_LIVE": {
-        const { web_rid } = (payload || {}) as { web_rid: string };
-        if (!web_rid) throw new Error("直播间 ID 不能为空");
-        const data = await getDouyinPlayableLiveRoom(web_rid);
-        webviewView.webview.postMessage({ payload: data, uuid });
+        const { web_rid, room_id } = (payload || {}) as {
+          web_rid?: string;
+          room_id?: string;
+        };
+        if (!web_rid && !room_id) throw new Error("直播间 ID 不能为空");
+        try {
+          const data = await getDouyinPlayableLiveRoom(web_rid || "", room_id || "");
+          webviewView.webview.postMessage({ payload: data, uuid });
+        } catch (error: any) {
+          webviewView.webview.postMessage({
+            payload: { ok: 0, msg: error?.message || "直播间暂时无法播放" },
+            uuid,
+          });
+        }
         break;
       }
       case "DY_START_LIVE_DANMAKU": {

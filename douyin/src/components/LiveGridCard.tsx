@@ -3,15 +3,54 @@ interface LiveGridCardProps {
   onClick: () => void;
 }
 
-const parseRoom = (aweme: any) => {
-  if (aweme?.liveRoom) return aweme.liveRoom;
-  const rawdata = aweme?.cell_room?.rawdata;
-  if (typeof rawdata === "object") return rawdata;
-  try {
-    return rawdata ? JSON.parse(rawdata) : null;
-  } catch {
-    return null;
+const looksLikeLiveRoom = (value: any) =>
+  Boolean(
+    value &&
+      typeof value === "object" &&
+      (value.owner ||
+        value.web_rid ||
+        value.status != null ||
+        value.stream_url ||
+        value.id_str ||
+        value.title),
+  );
+
+const parseLiveRoomRaw = (aweme: any) => {
+  const candidates = [
+    aweme?.liveRoom,
+    aweme?.live_room,
+    aweme?.cellRoom,
+    aweme?.cell_room,
+  ];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    let parsed: any = candidate;
+    if (typeof parsed === "string") {
+      try {
+        parsed = JSON.parse(parsed);
+      } catch {
+        continue;
+      }
+    }
+    if (parsed && typeof parsed === "object") {
+      const rawdata = (parsed as any).rawdata;
+      if (rawdata) {
+        try {
+          parsed = typeof rawdata === "string" ? JSON.parse(rawdata) : rawdata;
+        } catch {
+          continue;
+        }
+      }
+      if (looksLikeLiveRoom(parsed)) return parsed;
+    }
   }
+  return null;
+};
+
+export const parseLiveRoom = (aweme: any) => {
+  if (aweme?.liveRoom) return aweme.liveRoom;
+  if (aweme?.aweme_type === 101) return parseLiveRoomRaw(aweme) || {};
+  return parseLiveRoomRaw(aweme);
 };
 
 const formatCount = (count: number) => {
@@ -20,7 +59,7 @@ const formatCount = (count: number) => {
 };
 
 export default function LiveGridCard({ aweme, onClick }: LiveGridCardProps) {
-  const room = parseRoom(aweme);
+  const room = parseLiveRoom(aweme);
   const owner = room?.owner || aweme?.author;
   const cover =
     room?.cover?.url_list?.[0] || owner?.avatar_thumb?.url_list?.[0] || "";
