@@ -13,6 +13,7 @@ import {
   PlayCircleFilled,
   FullscreenExitOutlined,
   CommentOutlined,
+  PlaySquareOutlined,
 } from "@ant-design/icons";
 import { usePlayerStore } from "../store/player";
 import { useRequest } from "../hooks/useRequest";
@@ -22,6 +23,7 @@ import ArtPlayerComponent from "./ArtPlayerComponent";
 import Artplayer from "artplayer";
 import { App, Button } from "antd";
 import { useBilibiliHeartbeat } from "../hooks/useBilibiliHeartbeat";
+import { flattenSeasonEpisodes } from "../utils/season";
 
 const PlayBar: React.FC = () => {
   const { message } = App.useApp();
@@ -43,9 +45,83 @@ const PlayBar: React.FC = () => {
     removeFromPlaylist,
     clearPlaylist,
     playNext,
+    replacePlaylistAndPlay,
   } = usePlayerStore();
 
   const [isPagesOpen, setIsPagesOpen] = React.useState(false);
+  const [isSeasonOpen, setIsSeasonOpen] = React.useState(false);
+
+  // 悬浮球拖拽状态
+  const [pos, setPos] = React.useState<{ x: number; y: number } | null>(null);
+  const [isDragging, setIsDragging] = React.useState(false);
+  const dragRef = React.useRef<{
+    dragging: boolean;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    moved: boolean;
+  }>({ dragging: false, startX: 0, startY: 0, origX: 0, origY: 0, moved: false });
+
+  // 记录本次按下是否来自播放/暂停小圆钮，避免它同时触发展开
+  const ignoreTapRef = React.useRef(false);
+
+  const handleDragStart = (e: React.PointerEvent) => {
+    if (isExpanded) return; // 展开时不拖拽
+    ignoreTapRef.current = false;
+    const el = e.currentTarget as HTMLElement;
+    const rect = el.getBoundingClientRect();
+    dragRef.current = {
+      dragging: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: rect.left,
+      origY: rect.top,
+      moved: false,
+    };
+    setIsDragging(true);
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      // 某些环境下不支持指针捕获，忽略即可
+    }
+  };
+
+  const handleDragMove = (e: React.PointerEvent) => {
+    if (!dragRef.current.dragging) return;
+    const dx = e.clientX - dragRef.current.startX;
+    const dy = e.clientY - dragRef.current.startY;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragRef.current.moved = true;
+    if (!dragRef.current.moved) return;
+    const el = e.currentTarget as HTMLElement;
+    const rect = el.getBoundingClientRect();
+    const maxX = window.innerWidth - rect.width;
+    const maxY = window.innerHeight - rect.height;
+    const nx = Math.min(Math.max(0, dragRef.current.origX + dx), maxX);
+    const ny = Math.min(Math.max(0, dragRef.current.origY + dy), maxY);
+    setPos({ x: nx, y: ny });
+  };
+
+  // 指针捕获后 click 事件不会再落到内部元素，展开动作需要在这里处理
+  const handleDragEnd = (e: React.PointerEvent) => {
+    const wasDragging = dragRef.current.dragging;
+    const wasMoved = dragRef.current.moved;
+    dragRef.current.dragging = false;
+    dragRef.current.moved = false;
+    setIsDragging(false);
+    try {
+      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+
+    if (!wasDragging || wasMoved || isExpanded) return;
+    if (ignoreTapRef.current) {
+      ignoreTapRef.current = false;
+      return;
+    }
+    if (currentVideo) toggleExpand();
+  };
 
   const currentP = useMemo(() => {
     if (!currentVideo?.pages || currentVideo.pages.length <= 1) return null;
@@ -56,6 +132,30 @@ const PlayBar: React.FC = () => {
   }, [currentVideo?.pages, currentVideo?.cid]);
 
   const hasPages = Boolean(currentVideo?.pages && currentVideo.pages.length > 1);
+
+  const seasonEpisodes = useMemo(
+    () =>
+      currentVideo
+        ? flattenSeasonEpisodes(currentVideo.ugc_season, currentVideo)
+        : [],
+    [currentVideo],
+  );
+
+  // 从合集面板选择某一集：整季入队并从该集开始播放
+  const handlePlaySeasonEpisode = (index: number) => {
+    if (seasonEpisodes.length === 0) return;
+    const season = currentVideo?.ugc_season;
+    const list = seasonEpisodes.map((video) => ({
+      ...video,
+      ugc_season: season || undefined,
+    }));
+    const target = Math.max(0, Math.min(index, list.length - 1));
+    replacePlaylistAndPlay(list);
+    if (target > 0) {
+      setCurrentVideo(list[target]);
+    }
+    setIsSeasonOpen(false);
+  };
 
   const videoRef = useRef<Artplayer | null>(null);
   const requestSeqRef = useRef(0);
@@ -163,8 +263,8 @@ const PlayBar: React.FC = () => {
         if (!currentPages || currentPages.length === 0 || !currentCid) {
           try {
             const infoRes = await apiClient.getVideoInfo(video.bvid);
-            if (infoRes.data?.code === 0 && infoRes.data?.data) {
-              const infoData = infoRes.data.data;
+            if (infoRes.code === 0 && infoRes.data) {
+              const infoData = infoRes.data;
               const pagesList = infoData.pages || [];
               currentPages = pagesList;
               if (!currentCid || !pagesList.some((p: any) => p.cid === currentCid)) {
@@ -177,6 +277,7 @@ const PlayBar: React.FC = () => {
                 id: infoData.aid || video.id,
                 cid: currentCid,
                 pages: currentPages,
+                ugc_season: infoData.ugc_season || video.ugc_season,
               };
 
               // 同步修改 ref，防止下一个 useEffect 重复触发
@@ -188,7 +289,13 @@ const PlayBar: React.FC = () => {
               const { playlist } = usePlayerStore.getState();
               const updatedPlaylist = playlist.map((item) =>
                 item.id === video.id
-                  ? { ...item, id: infoData.aid || item.id, cid: currentCid, pages: currentPages }
+                  ? {
+                      ...item,
+                      id: infoData.aid || item.id,
+                      cid: currentCid,
+                      pages: currentPages,
+                      ugc_season: infoData.ugc_season || item.ugc_season,
+                    }
                   : item
               );
               usePlayerStore.getState().setPlaylist(updatedPlaylist);
@@ -196,6 +303,38 @@ const PlayBar: React.FC = () => {
           } catch (e) {
             console.error("后台补全视频分P信息失败", e);
           }
+        } else if (!video.ugc_season) {
+          // pages 已存在时后台补一次合集信息，避免阻塞起播
+          void (async () => {
+            try {
+              const infoRes = await apiClient.getVideoInfo(video.bvid);
+              const season = infoRes?.data?.ugc_season;
+              if (infoRes?.code !== 0 || !season || isStaleRequest()) return;
+
+              const state = usePlayerStore.getState();
+              if (
+                state.currentVideo?.id === video.id &&
+                !state.currentVideo.ugc_season
+              ) {
+                usePlayerStore.setState({
+                  currentVideo: { ...state.currentVideo, ugc_season: season },
+                });
+              }
+              usePlayerStore
+                .getState()
+                .setPlaylist(
+                  usePlayerStore
+                    .getState()
+                    .playlist.map((item) =>
+                      item.id === video.id
+                        ? { ...item, ugc_season: item.ugc_season || season }
+                        : item
+                    )
+                );
+            } catch (e) {
+              console.error("后台补全合集信息失败", e);
+            }
+          })();
         }
 
         const playCid = currentCid || video.cid;
@@ -463,6 +602,20 @@ const PlayBar: React.FC = () => {
         className={`playbar ${isExpanded ? "playbar-expanded" : ""} ${
           isPlaylistOpen ? "playbar-playlist-open" : ""
         }`}
+        style={
+          pos && !isExpanded
+            ? {
+                left: pos.x,
+                top: pos.y,
+                bottom: "auto",
+                transform: "none",
+                transition: isDragging ? "none" : undefined,
+              }
+            : undefined
+        }
+        onPointerDown={handleDragStart}
+        onPointerMove={handleDragMove}
+        onPointerUp={handleDragEnd}
       >
         <AnimatePresence>
           {isPlaylistOpen && (
@@ -569,16 +722,44 @@ const PlayBar: React.FC = () => {
           </div>
         )}
 
+        {/* 合集选集面板 */}
+        {isSeasonOpen && seasonEpisodes.length > 0 && (
+          <div className="playbar-pages-panel playbar-season-panel">
+            <div className="playbar-pages-header">
+              <span className="playbar-pages-title">
+                合集 · {currentVideo?.ugc_season?.title || "选集"} (
+                {seasonEpisodes.length})
+              </span>
+              <span
+                style={{ cursor: "pointer", marginLeft: "auto", padding: "0 4px" }}
+                onClick={() => setIsSeasonOpen(false)}
+                title="关闭合集面板"
+              >
+                <CloseOutlined />
+              </span>
+            </div>
+            <div className="playbar-pages-content">
+              {seasonEpisodes.map((episode, index) => (
+                <div
+                  key={`${episode.bvid}-${index}`}
+                  className={`playbar-page-item ${
+                    currentVideo?.bvid === episode.bvid ? "active" : ""
+                  }`}
+                  onClick={() => handlePlaySeasonEpisode(index)}
+                  title={episode.title}
+                >
+                  <span className="page-num">{index + 1}</span>
+                  <span className="page-part" title={episode.title}>
+                    {episode.title}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="playbar-bottom">
-          <div
-            className="playbar-video-wrapper"
-            onClick={(e) => {
-              if (!isExpanded && currentVideo) {
-                e.stopPropagation();
-                toggleExpand();
-              }
-            }}
-          >
+          <div className="playbar-video-wrapper">
             {currentVideo ? (
               <div
                 className="playbar-video"
@@ -634,6 +815,24 @@ const PlayBar: React.FC = () => {
             ) : (
               <div className="playbar-video-loading">
                 <PlayCircleFilled style={{ fontSize: 24, opacity: 0.5 }} />
+              </div>
+            )}
+
+            {/* 悬浮球 hover 播放/暂停按钮 */}
+            {!isExpanded && currentVideo && (
+              <div
+                className="playbar-ball-toggle"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  ignoreTapRef.current = true;
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handlePlayPause();
+                }}
+                title={isPlaying ? "暂停" : "播放"}
+              >
+                {isPlaying ? <PauseOutlined /> : <CaretRightOutlined />}
               </div>
             )}
           </div>
@@ -699,11 +898,29 @@ const PlayBar: React.FC = () => {
             {isPlaying ? <PauseOutlined /> : <CaretRightOutlined />}
           </Button>
 
+          {seasonEpisodes.length > 0 && (
+            <Button
+              color={isSeasonOpen ? "primary" : "default"}
+              variant="filled"
+              onClick={() => {
+                setIsSeasonOpen(!isSeasonOpen);
+                setIsPagesOpen(false);
+              }}
+              title={`合集 (${seasonEpisodes.length})`}
+              shape="circle"
+            >
+              <PlaySquareOutlined />
+            </Button>
+          )}
+
           {hasPages && (
             <Button
               color={isPagesOpen ? "primary" : "default"}
               variant="filled"
-              onClick={() => setIsPagesOpen(!isPagesOpen)}
+              onClick={() => {
+                setIsPagesOpen(!isPagesOpen);
+                setIsSeasonOpen(false);
+              }}
               title={`分P选集 (${currentP ? `P${currentP.page}` : ""}/${currentVideo?.pages?.length || 0})`}
               shape="circle"
             >

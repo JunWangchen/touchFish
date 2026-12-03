@@ -13,7 +13,7 @@ interface PendingCommand {
   reject: (error: Error) => void;
 }
 
-class CdpClient {
+export class CdpClient {
   private nextId = 1;
   private readonly pending = new Map<number, PendingCommand>();
   private readonly listeners = new Map<string, Set<(params: any) => void>>();
@@ -63,7 +63,7 @@ class CdpClient {
   }
 }
 
-const findChrome = () => {
+export const findChrome = () => {
   const candidates = [
     process.env.PROGRAMFILES && join(process.env.PROGRAMFILES, "Google", "Chrome", "Application", "chrome.exe"),
     process.env["PROGRAMFILES(X86)"] && join(process.env["PROGRAMFILES(X86)"], "Google", "Chrome", "Application", "chrome.exe"),
@@ -91,14 +91,14 @@ const parseCookie = (cookie: string) =>
     })
     .filter((item): item is { name: string; value: string; url: string } => Boolean(item));
 
-const waitForSocket = (url: string) =>
+export const waitForSocket = (url: string) =>
   new Promise<WebSocket>((resolveSocket, reject) => {
     const socket = new WebSocket(url);
     socket.once("open", () => resolveSocket(socket));
     socket.once("error", reject);
   });
 
-const getJson = <T>(url: string) =>
+export const getJson = <T>(url: string) =>
   new Promise<T>((resolveJson, reject) => {
     httpGet(url, (response) => {
       let body = "";
@@ -114,12 +114,16 @@ const getJson = <T>(url: string) =>
     }).once("error", reject);
   });
 
-const startChrome = (executable: string, profileDir: string) =>
+export const startChrome = (
+  executable: string,
+  profileDir: string,
+  headless = true,
+) =>
   new Promise<{ process: ChildProcess; debuggerUrl: string }>((resolveChrome, reject) => {
     const child = spawn(
       executable,
       [
-        "--headless=new",
+        ...(headless ? ["--headless=new"] : []),
         "--disable-gpu",
         "--disable-extensions",
         "--disable-background-networking",

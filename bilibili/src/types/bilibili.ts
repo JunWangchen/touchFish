@@ -202,6 +202,44 @@ export interface BilibiliVideoPage {
   duration: number;
 }
 
+// 合集（ugc_season）中的单集
+export interface BilibiliSeasonEpisode {
+  aid: number;
+  bvid: string;
+  cid?: number;
+  title: string;
+  cover?: string;
+  duration?: number;
+  pages?: BilibiliVideoPage[];
+  arc?: {
+    aid?: number;
+    bvid?: string;
+    cid?: number;
+    title?: string;
+    pic?: string;
+    duration?: number;
+    pubdate?: number;
+    stat?: Partial<BilibiliStat>;
+    author?: BilibiliOwner;
+  };
+}
+
+// 合集中的分组
+export interface BilibiliSeasonSection {
+  id?: number;
+  title?: string;
+  episodes: BilibiliSeasonEpisode[];
+}
+
+// 合集信息（视频详情中的 ugc_season 字段）
+export interface BilibiliUgcSeason {
+  id: number;
+  title: string;
+  cover?: string;
+  mid?: number;
+  sections: BilibiliSeasonSection[];
+}
+
 export interface BilibiliListItem {
   id: number;
   bvid: string;
@@ -223,6 +261,8 @@ export interface BilibiliListItem {
   // 多P分集相关
   videos?: number;
   pages?: BilibiliVideoPage[];
+  // 合集相关
+  ugc_season?: BilibiliUgcSeason;
   // 播放进度
   progress?: number;
   viewed?: boolean;

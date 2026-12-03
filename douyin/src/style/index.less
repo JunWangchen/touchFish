@@ -117,6 +117,22 @@ body {
     overflow-y: auto;
     background-color: var(--vscode-sideBar-background, #1e1e1e);
   }
+
+  &.search-mode .dy-grid-container.search-grid {
+    margin-top: 106px;
+  }
+}
+
+// 搜索栏
+.dy-search-bar {
+  position: absolute;
+  top: 52px;
+  left: 0;
+  width: 100%;
+  z-index: 90;
+  padding: 8px 12px;
+  background: var(--vscode-sideBar-background, #1e1e1e);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .dy-active-player-layer {
@@ -145,6 +161,18 @@ body {
     width: 100%;
     height: 100%;
     object-fit: contain;
+  }
+
+  /* 鼠标不在视频上时，隐藏播放控制条与信息展示，避免遮挡观看 */
+  &:hover {
+    .progress-container {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .bottom-info {
+      opacity: 1;
+    }
   }
 
   /* 缓冲垫底封面，用于避免 load 阶段黑屏 */
@@ -217,6 +245,8 @@ body {
   gap: 7px;
   max-width: min(600px, calc(100vw - 32px));
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
+  opacity: 0;
+  transition: opacity 0.2s ease;
 
   .author-name {
     font-size: 15px;
@@ -669,7 +699,6 @@ body {
   align-items: center;
   gap: 12px;
   z-index: 25;
-  pointer-events: auto; /* 必须支持点击和拖动 */
   min-height: 46px;
   box-sizing: border-box;
   padding: 6px;
@@ -677,6 +706,10 @@ body {
   border-radius: 26px;
   background: #0f0f0fc7;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.28);
+  /* 鼠标不在视频上时隐藏且不阻挡双击播放 */
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
 
   .time-summary,
   .live-playing-badge {
@@ -1030,4 +1063,64 @@ body {
 }
 .live-grid-viewers {
   right: 7px;
+}
+
+/* 分享给抖音好友 弹层 */
+.dy-share-popover {
+  .ant-popover-inner {
+    background: rgba(28, 28, 28, 0.96) !important;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  }
+
+  .ant-popover-arrow::before {
+    background: rgba(28, 28, 28, 0.96) !important;
+  }
+}
+
+.dy-share-panel {
+  width: 244px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: #fff;
+
+  .dy-share-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: #fff;
+  }
+
+  .dy-share-link {
+    font-size: 12px;
+    line-height: 1.4;
+    color: rgba(255, 255, 255, 0.85);
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    padding: 8px;
+    word-break: break-all;
+    max-height: 66px;
+    overflow-y: auto;
+    user-select: text;
+    cursor: text;
+
+    &.empty {
+      color: rgba(255, 255, 255, 0.45);
+    }
+  }
+
+  .dy-share-btns {
+    display: flex;
+    gap: 8px;
+
+    .ant-btn {
+      flex: 1;
+    }
+  }
+
+  .dy-share-tip {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.5);
+  }
 }

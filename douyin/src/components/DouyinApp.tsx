@@ -1,6 +1,13 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { Tabs, Button, Spin, Empty } from "antd";
-import { SyncOutlined, CloseOutlined } from "@ant-design/icons";
+import { Tabs, Button, Spin, Empty, Modal, Input } from "antd";
+import {
+  SyncOutlined,
+  CloseOutlined,
+  LoginOutlined,
+  LogoutOutlined,
+  QrcodeOutlined,
+  SearchOutlined,
+} from "@ant-design/icons";
 import { useRequest } from "../hooks/useRequest";
 import VideoCard from "./VideoCard";
 import FavoriteGridCard from "./FavoriteGridCard";
@@ -14,6 +21,7 @@ interface SavedState {
   list?: any[];
   activeIndex?: number;
   maxCursor?: number;
+  searchKeyword?: string;
 }
 
 interface AuthorWorksState {
@@ -56,6 +64,12 @@ const getPreloadUrl = (aweme: any) => {
 export default function DouyinApp() {
   const { request, messageApi } = useRequest();
 
+  // ===== 扫码登录状态 =====
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [qrLoginOpen, setQrLoginOpen] = useState(false);
+  const [qrLoginLoading, setQrLoginLoading] = useState(false);
+  const [qrLoginError, setQrLoginError] = useState("");
+
   // 从 vscode state 恢复（仅组件初始化时读一次）
   const savedStateRef = useRef((vscode.getState() as SavedState) || {});
 
@@ -85,6 +99,13 @@ export default function DouyinApp() {
   // 喜欢列表分页
   const [hasMore, setHasMore] = useState(true);
   const [maxCursor, setMaxCursor] = useState(savedStateRef.current.maxCursor || 0);
+  // 搜索结果
+  const [searchKeyword, setSearchKeyword] = useState(
+    savedStateRef.current.searchKeyword || "",
+  );
+  const searchKeywordRef = useRef(savedStateRef.current.searchKeyword || "");
+  // 搜索请求序号：用于丢弃过期响应（快速换词、切 Tab）
+  const searchSeqRef = useRef(0);
   const recommendRefreshIndexRef = useRef(1);
   const recommendViewCountRef = useRef(0);
   const liveMaxTimeRef = useRef(0);
@@ -99,8 +120,8 @@ export default function DouyinApp() {
 
   // ===== 状态持久化 =====
   useEffect(() => {
-    vscode.setState({ activeTab, list, activeIndex, maxCursor });
-  }, [activeTab, list, activeIndex, maxCursor]);
+    vscode.setState({ activeTab, list, activeIndex, maxCursor, searchKeyword });
+  }, [activeTab, list, activeIndex, maxCursor, searchKeyword]);
 
   const requestPlayback = useCallback((reason: PlaybackResumeReason) => {
     if (userPausedRef.current) return;
@@ -298,6 +319,66 @@ export default function DouyinApp() {
     }
   }, [request, loading, maxCursor, messageApi]);
 
+  const fetchSearch = useCallback(async (isRefresh = false) => {
+    const keyword = searchKeywordRef.current.trim();
+    if (!keyword) return;
+    // 刷新搜索允许打断上一次请求，只有翻页需要避免重复触发
+    if (!isRefresh && (loading || !hasMore)) return;
+    const seq = ++searchSeqRef.current;
+    setLoading(true);
+    try {
+      const offset = isRefresh ? 0 : maxCursor;
+      const res = await request("DY_SEARCH", { keyword, offset });
+      // 关键词已变化或已有更新的请求，丢弃本次结果
+      if (
+        seq !== searchSeqRef.current ||
+        keyword !== searchKeywordRef.current.trim()
+      ) {
+        return;
+      }
+      if (res && res.status_code === 0) {
+        const items = Array.isArray(res.aweme_list) ? res.aweme_list : [];
+        setList((prev) => (isRefresh ? items : mergeUniqueAwemes(prev, items)));
+        const nextCursor = Number(res.cursor);
+        setMaxCursor(
+          Number.isFinite(nextCursor) && nextCursor > offset
+            ? nextCursor
+            : offset + items.length,
+        );
+        setHasMore(Boolean(res.has_more) && items.length > 0);
+        if (isRefresh && items.length === 0) {
+          messageApi.info("没有找到相关视频");
+        }
+      } else {
+        messageApi.error(res?.status_msg || "搜索失败，请检查 Cookie 是否有效");
+        if (isRefresh) setList([]);
+        setHasMore(false);
+      }
+    } catch (e: any) {
+      if (seq !== searchSeqRef.current) return;
+      console.error(e);
+      messageApi.error(e.message || "搜索失败");
+      if (isRefresh) setList([]);
+      setHasMore(false);
+    } finally {
+      if (seq === searchSeqRef.current) setLoading(false);
+    }
+  }, [hasMore, loading, maxCursor, messageApi, request]);
+
+  const handleSearch = useCallback((value: string) => {
+    const keyword = value.trim();
+    if (!keyword) {
+      messageApi.warning("请输入搜索关键词");
+      return;
+    }
+    searchKeywordRef.current = keyword;
+    setSearchKeyword(keyword);
+    setList([]);
+    setMaxCursor(0);
+    setHasMore(true);
+    void fetchSearch(true);
+  }, [fetchSearch, messageApi]);
+
   const fetchFollowingFeed = useCallback(async (isRefresh = false) => {
     if (loading) return;
     setLoading(true);
@@ -339,6 +420,8 @@ export default function DouyinApp() {
         fetchFollowingFeed(true);
       } else if (activeTab === "live") {
         fetchLiveFeed(true);
+      } else if (activeTab === "search") {
+        // 搜索页等待用户输入关键词，不自动请求
       } else {
         fetchFavorites(true);
       }
@@ -365,12 +448,68 @@ export default function DouyinApp() {
         if (activeTab === "recommend") fetchRecommendFeed(true);
         else if (activeTab === "following") fetchFollowingFeed(true);
         else if (activeTab === "live") fetchLiveFeed(true);
+        else if (activeTab === "search") fetchSearch(true);
         else fetchFavorites(true);
       }
     };
     window.addEventListener("message", handleEvent);
     return () => window.removeEventListener("message", handleEvent);
-  }, [activeTab, fetchRecommendFeed, fetchFollowingFeed, fetchFavorites, fetchLiveFeed]);
+  }, [activeTab, fetchRecommendFeed, fetchFollowingFeed, fetchFavorites, fetchLiveFeed, fetchSearch]);
+
+  // 初始化登录态 + 监听宿主登录态同步
+  useEffect(() => {
+    let cancelled = false;
+    void request("DY_GET_AUTH_STATE")
+      .then((res: any) => {
+        if (!cancelled) setIsLoggedIn(Boolean(res?.isLoggedIn));
+      })
+      .catch(() => undefined);
+    const handleAuth = (event: MessageEvent) => {
+      if (event.data?.command === "DY_AUTH_SYNC") {
+        setIsLoggedIn(Boolean(event.data?.payload?.isLoggedIn));
+      }
+    };
+    window.addEventListener("message", handleAuth);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("message", handleAuth);
+    };
+  }, [request]);
+
+  // 扫码登录
+  const handleQrLogin = useCallback(async () => {
+    setQrLoginError("");
+    setQrLoginOpen(true);
+    setQrLoginLoading(true);
+    try {
+      // 扫码登录需要等待用户操作，单独放宽请求超时（默认 30s 会误报超时）
+      const res = await request<any>("DY_QR_LOGIN", null, 360_000);
+      if (res?.success) {
+        setIsLoggedIn(true);
+        setQrLoginOpen(false);
+        messageApi.success("抖音登录成功");
+      } else {
+        setQrLoginError(res?.message || "扫码登录失败，请重试");
+      }
+    } catch (e: any) {
+      setQrLoginError(e?.message || "扫码登录失败，请重试");
+    } finally {
+      setQrLoginLoading(false);
+    }
+  }, [request, messageApi]);
+
+  // 退出登录
+  const handleQrLogout = useCallback(async () => {
+    try {
+      const res = await request<any>("DY_LOGOUT");
+      if (res?.success) {
+        setIsLoggedIn(false);
+        messageApi.success("已退出登录");
+      }
+    } catch (e: any) {
+      messageApi.error(e?.message || "退出登录失败");
+    }
+  }, [request, messageApi]);
 
   // ===== 滚动处理 =====
   const handleRecommendScroll = (e: React.UIEvent<HTMLDivElement>) => {
@@ -591,6 +730,8 @@ export default function DouyinApp() {
             setActiveIndex(0);
             activeIndexRef.current = 0;
             setMaxCursor(0);
+            setHasMore(true);
+            searchSeqRef.current += 1;
             lastAutoPrefetchRef.current = "";
             liveMaxTimeRef.current = 0;
             setLiveHasMore(true);
@@ -599,6 +740,7 @@ export default function DouyinApp() {
           items={[
             { key: "recommend", label: "推荐" },
             { key: "following", label: "关注" },
+            { key: "search", label: "搜索" },
             { key: "live", label: "直播" },
             { key: "favorites", label: "我的" },
           ]}
@@ -612,11 +754,31 @@ export default function DouyinApp() {
                   if (activeTab === "recommend") fetchRecommendFeed(true);
                   else if (activeTab === "following") fetchFollowingFeed(true);
                   else if (activeTab === "live") fetchLiveFeed(true);
+                  else if (activeTab === "search") fetchSearch(true);
                   else fetchFavorites(true);
                 }}
                 loading={loading}
                 style={{ display: "flex", alignItems: "center", justifyContent: "center" }}
               />
+              {isLoggedIn ? (
+                <Button
+                  type="text"
+                  shape="circle"
+                  icon={<LogoutOutlined style={{ color: "#fe2c55" }} />}
+                  title="退出登录"
+                  onClick={() => void handleQrLogout()}
+                  style={{ display: "flex", alignItems: "center", justifyContent: "center" }}
+                />
+              ) : (
+                <Button
+                  type="text"
+                  shape="circle"
+                  icon={<LoginOutlined style={{ color: "#fe2c55" }} />}
+                  title="扫码登录"
+                  onClick={() => void handleQrLogin()}
+                  style={{ display: "flex", alignItems: "center", justifyContent: "center" }}
+                />
+              )}
             </div>
           }
         />
@@ -702,6 +864,63 @@ export default function DouyinApp() {
             </>
           )}
         </div>
+      )}
+
+      {/* 搜索页：关键词 + 结果瀑布列表 */}
+      {activeTab === "search" && (
+        <>
+          <div className="dy-search-bar">
+            <Input.Search
+              value={searchKeyword}
+              placeholder="搜索抖音视频"
+              allowClear
+              enterButton={<SearchOutlined />}
+              onChange={(e) => setSearchKeyword(e.target.value)}
+              onSearch={handleSearch}
+            />
+          </div>
+          <div
+            id="searchScrollableDiv"
+            className="dy-scroll-container grid-mode search-mode"
+          >
+            {list.length === 0 ? (
+              <div className="empty-wrapper">
+                <Empty
+                  description={
+                    loading
+                      ? "搜索中..."
+                      : searchKeyword
+                        ? "没有找到相关视频"
+                        : "输入关键词搜索抖音视频"
+                  }
+                />
+              </div>
+            ) : (
+              <InfiniteScroll
+                dataLength={list.length}
+                next={() => fetchSearch(false)}
+                hasMore={hasMore && !loading}
+                loader={
+                  <div className="list-loading">
+                    <Spin size="small" /> 搜索中...
+                  </div>
+                }
+                endMessage={<div className="list-end-msg">没有更多结果了</div>}
+                scrollableTarget="searchScrollableDiv"
+              >
+                <div className="dy-grid-container search-grid">
+                  {list.map((item, index) => (
+                    <FavoriteGridCard
+                      key={`search-${item.aweme_id || item.id}-${index}`}
+                      aweme={item}
+                      onClick={() => setOverlayVideo(item)}
+                    />
+                  ))}
+                </div>
+              </InfiniteScroll>
+            )}
+          </div>
+        </>
       )}
 
       {activeTab === "live" && (
@@ -927,6 +1146,60 @@ export default function DouyinApp() {
         </div>
       )}
 
+      {/* 扫码登录引导弹窗（二维码在外部抖音登录窗口） */}
+      <Modal
+        title={
+          <span>
+            <QrcodeOutlined /> 抖音扫码登录
+          </span>
+        }
+        open={qrLoginOpen}
+        onCancel={() => setQrLoginOpen(false)}
+        footer={null}
+        width={340}
+        centered
+        maskClosable={!qrLoginLoading}
+      >
+        <div style={{ textAlign: "center", padding: "16px 0" }}>
+          {qrLoginLoading ? (
+            <>
+              <Spin size="large" />
+                <p
+                  style={{
+                    marginTop: 16,
+                    fontSize: 13,
+                    color: "rgba(255,255,255,0.75)",
+                  }}
+                >
+                  已打开抖音登录窗口，会自动弹出扫码登录框
+                </p>
+                <p
+                  style={{
+                    marginTop: 4,
+                    fontSize: 12,
+                    color: "rgba(255,255,255,0.45)",
+                  }}
+                >
+                  如未弹出，请在窗口右上角点击「登录」；扫码后请稍候，登录状态会自动保存
+                </p>
+            </>
+          ) : (
+            <>
+              <p style={{ fontSize: 13, color: "#ff4d4f" }}>
+                {qrLoginError || "扫码登录失败"}
+              </p>
+              <Button
+                type="primary"
+                danger
+                onClick={() => void handleQrLogin()}
+                style={{ marginTop: 8 }}
+              >
+                重试
+              </Button>
+            </>
+          )}
+        </div>
+      </Modal>
 
     </div>
   );

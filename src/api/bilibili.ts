@@ -12,15 +12,102 @@ import type { DashAudioIndex } from "../../types/bilibiliAudio";
 
 axios.defaults.timeout = 10000;
 
+export const BILIBILI_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+// 访客指纹缓存：缺少 buvid3 时 B 站会直接把请求判定为风控（412）
+let buvidCookieCache: { value: string; expireAt: number } | null = null;
+
+const getBuvidCookie = async (force = false): Promise<string> => {
+  if (!force && buvidCookieCache && buvidCookieCache.expireAt > Date.now()) {
+    return buvidCookieCache.value;
+  }
+  try {
+    const res = await axios.get(
+      "https://api.bilibili.com/x/frontend/finger/spi",
+      {
+        headers: {
+          "User-Agent": BILIBILI_UA,
+          Referer: "https://www.bilibili.com/",
+          Origin: "https://www.bilibili.com",
+        },
+        timeout: 8000,
+      },
+    );
+    const b3 = String(res.data?.data?.b_3 || "");
+    const b4 = String(res.data?.data?.b_4 || "");
+    if (!b3) return "";
+    const buvid3 = b3.endsWith("infoc") ? b3 : `${b3}infoc`;
+    const value = [`buvid3=${buvid3}`, b4 && `buvid4=${b4}`]
+      .filter(Boolean)
+      .join("; ");
+    buvidCookieCache = { value, expireAt: Date.now() + 12 * 60 * 60 * 1000 };
+    return value;
+  } catch (error: any) {
+    console.warn("[bilibili] 获取访客指纹失败:", error?.message || error);
+    return "";
+  }
+};
+
+// 只补充 Cookie 中缺失的字段，已有字段保持原样
+const mergeMissingCookies = (cookie: string, extra: string): string => {
+  if (!extra) return cookie;
+  const exist = new Set(
+    String(cookie || "")
+      .split(";")
+      .map((item) => item.trim().split("=")[0])
+      .filter(Boolean),
+  );
+  const additions = extra
+    .split(";")
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .filter((item) => !exist.has(item.split("=")[0]));
+  if (additions.length === 0) return cookie;
+  const base = String(cookie || "").trim();
+  const merged = [...(base ? base.split(";").map((i) => i.trim()) : []), ...additions];
+  return merged.filter(Boolean).join("; ");
+};
+
+// 用新的指纹字段覆盖 Cookie 中的同名字段
+const overrideCookies = (cookie: string, overrides: string): string => {
+  if (!overrides) return cookie;
+  const overrideItems = overrides
+    .split(";")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const overrideNames = new Set(overrideItems.map((item) => item.split("=")[0]));
+  const kept = String(cookie || "")
+    .split(";")
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .filter((item) => !overrideNames.has(item.split("=")[0]));
+  return [...kept, ...overrideItems].join("; ");
+};
+
 export const getOrSetBilibiliCookie = async () => {
   return await getOrSetCookie("bilibiliCookie", "请输入B站的cookie");
 };
 
-export const getBilibiliHeaders = async (extraHeaders = {}) => {
+export const getBilibiliHeaders = async (
+  extraHeaders: Record<string, string> = {},
+  options: { refreshBuvid?: boolean } = {},
+) => {
   const cookie = (await getOrSetBilibiliCookie()) as string;
-  return buildCommonHeaders(cookie, {
+  let cookieHeader = cookie;
+  if (options.refreshBuvid) {
+    // 412 后强制换一套匿名指纹，避免继续使用被风控标记的 buvid
+    const fresh = await getBuvidCookie(true);
+    if (fresh) cookieHeader = overrideCookies(cookie, fresh);
+  } else if (cookie && !/(?:^|;\s*)buvid3=/.test(cookie)) {
+    cookieHeader = mergeMissingCookies(cookie, await getBuvidCookie());
+  }
+  return buildCommonHeaders(cookieHeader, {
     Referer: "https://www.bilibili.com/",
     Origin: "https://www.bilibili.com",
+    "User-Agent": BILIBILI_UA,
+    Accept: "*/*",
+    "Accept-Language": "zh-CN,zh;q=0.9",
     ...extraHeaders,
   });
 };
@@ -806,37 +893,62 @@ export const getVideoInfo = async (bvid: string) => {
  * https://api.bilibili.com/x/v1/dm/list.so
  */
 export const getDanmaku = async (cid: number) => {
-  try {
-    if (!cid) {
-      return {
-        data: {
-          code: -1,
-          message: "无效CID",
-          data: "",
-        },
-      };
-    }
+  if (!cid) {
+    return {
+      data: {
+        code: -1,
+        message: "无效CID",
+        data: "",
+      },
+    };
+  }
 
-    const url = `https://api.bilibili.com/x/v1/dm/list.so?oid=${cid}`;
-    const response = await axios.get(url, {
-      headers: await getBilibiliHeaders(),
+  const url = `https://api.bilibili.com/x/v1/dm/list.so?oid=${cid}`;
+  const requestDanmaku = async (refreshBuvid = false) => {
+    const headers = await getBilibiliHeaders(
+      { Referer: "https://www.bilibili.com/" },
+      { refreshBuvid },
+    );
+    return axios.get(url, {
+      headers,
       responseType: "text", // XML is text
     });
+  };
 
-    // 直接返回 XML 字符串
+  try {
+    let response;
+    try {
+      response = await requestDanmaku();
+    } catch (error: any) {
+      // 412 是风控而非永久失败：刷新访客指纹后退避重试一次
+      if (error?.response?.status !== 412) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      response = await requestDanmaku(true);
+    }
+
+    const xml = String(response.data || "");
+    // 风控可能以 200 返回 HTML 拦截页，这种内容不要交给弹幕插件
+    if (!xml.includes("<d ") && !xml.includes("<d=") && !xml.includes("<d>")) {
+      return { data: { code: 0, data: "" } };
+    }
+
     return {
       data: {
         code: 0,
         // eslint-disable-next-line no-control-regex
-        data: response.data.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/g, ""),
+        data: xml.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/g, ""),
       },
     };
   } catch (error: any) {
-    showError(`获取弹幕失败: ${error.message}`);
+    // 弹幕属于非关键能力，失败只记录日志，不打断播放
+    console.warn(
+      `[bilibili] 获取弹幕失败(cid=${cid}):`,
+      error?.message || error,
+    );
     return {
       data: {
         code: -1,
-        message: error.message,
+        message: error?.message || "获取弹幕失败",
         data: "", // Return empty string on error
       },
     };

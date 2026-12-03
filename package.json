@@ -9,7 +9,8 @@
 		"vscode": "^1.80.0"
 	},
 	"activationEvents": [
-		"onView:touchfish"
+		"onView:touchfish",
+		"onView:tencent"
 	],
 	"license": "SEE LICENSE IN LICENSE.txt",
 	"keywords": [
@@ -261,14 +262,14 @@
 					"default": true,
 					"description": "是否在状态栏显示小宇宙播客字幕(关闭则显示标题名)"
 				},
-				"touchfish.enableWeibo": {
-					"type": "boolean",
-					"default": true,
+        "touchfish.enableWeibo": {
+          "type": "boolean",
+          "default": false,
 					"description": "启用微博模块"
 				},
-				"touchfish.enableZhihu": {
-					"type": "boolean",
-					"default": true,
+        "touchfish.enableZhihu": {
+          "type": "boolean",
+          "default": false,
 					"description": "启用知乎模块"
 				},
 				"touchfish.enableBilibili": {
@@ -276,54 +277,54 @@
 					"default": true,
 					"description": "启用B站模块"
 				},
-				"touchfish.enableXhs": {
-					"type": "boolean",
-					"default": true,
+        "touchfish.enableXhs": {
+          "type": "boolean",
+          "default": false,
 					"description": "启用小红书模块"
 				},
-				"touchfish.enableQqmusic": {
-					"type": "boolean",
-					"default": true,
+        "touchfish.enableQqmusic": {
+          "type": "boolean",
+          "default": false,
 					"description": "启用QQ音乐模块"
 				},
-				"touchfish.enableXiaoyuzhou": {
-					"type": "boolean",
-					"default": true,
+        "touchfish.enableXiaoyuzhou": {
+          "type": "boolean",
+          "default": false,
 					"description": "启用小宇宙模块"
 				},
-				"touchfish.enableIthome": {
-					"type": "boolean",
-					"default": true,
+        "touchfish.enableIthome": {
+          "type": "boolean",
+          "default": false,
 					"description": "启用IT之家模块"
 				},
-				"touchfish.enableChiphell": {
-					"type": "boolean",
-					"default": true,
+        "touchfish.enableChiphell": {
+          "type": "boolean",
+          "default": false,
 					"description": "启用ChipHell模块"
 				},
-				"touchfish.enableV2ex": {
-					"type": "boolean",
-					"default": true,
+        "touchfish.enableV2ex": {
+          "type": "boolean",
+          "default": false,
 					"description": "启用V2ex模块"
 				},
-				"touchfish.enableHupu": {
-					"type": "boolean",
-					"default": true,
+        "touchfish.enableHupu": {
+          "type": "boolean",
+          "default": false,
 					"description": "启用虎扑模块"
 				},
-				"touchfish.enableNga": {
-					"type": "boolean",
-					"default": true,
+        "touchfish.enableNga": {
+          "type": "boolean",
+          "default": false,
 					"description": "启用NGA模块"
 				},
-				"touchfish.enableLinuxdo": {
-					"type": "boolean",
-					"default": true,
+        "touchfish.enableLinuxdo": {
+          "type": "boolean",
+          "default": false,
 					"description": "启用LinuxDo模块"
 				},
-				"touchfish.enableX": {
-					"type": "boolean",
-					"default": true,
+        "touchfish.enableX": {
+          "type": "boolean",
+          "default": false,
 					"description": "启用X模块"
 				},
 				"touchfish.xCookie": {
@@ -334,9 +335,9 @@
 					"type": "string",
 					"description": "X Authorization"
 				},
-				"touchfish.enableWeread": {
-					"type": "boolean",
-					"default": true,
+        "touchfish.enableWeread": {
+          "type": "boolean",
+          "default": false,
 					"description": "启用微信读书模块"
 				},
 				"touchfish.wereadCookie": {
@@ -357,15 +358,24 @@
 					"default": true,
 					"description": "网易云音乐状态栏显示歌词（关闭则显示歌名）"
 				},
-				"touchfish.enableNetease": {
-					"type": "boolean",
-					"default": true,
+        "touchfish.enableNetease": {
+          "type": "boolean",
+          "default": false,
 					"description": "启用网易云音乐模块"
 				},
 				"touchfish.enableDouyin": {
 					"type": "boolean",
 					"default": true,
 					"description": "启用抖音模块"
+				},
+				"touchfish.enableTencent": {
+					"type": "boolean",
+					"default": true,
+					"description": "启用腾讯视频模块"
+				},
+				"touchfish.tencentCookie": {
+					"type": "string",
+					"description": "腾讯视频 Cookie"
 				},
 				"touchfish.neteaseQuality": {
 					"type": "number",
@@ -465,6 +475,12 @@
 					"title": "TouchFish-Douyin",
 					"icon": "assets/douyin.svg",
 					"when": "config.touchfish.enableDouyin"
+				},
+				{
+					"id": "tencent",
+					"title": "TouchFish-Tencent",
+					"icon": "assets/tencent.svg",
+					"when": "config.touchfish.enableTencent"
 				}
 			]
 		},
@@ -602,6 +618,15 @@
 					"id": "douyin",
 					"when": "config.touchfish.enableDouyin"
 				}
+			],
+			"tencent": [
+				{
+					"icon": "assets/tencent.svg",
+					"type": "webview",
+					"name": "腾讯视频",
+					"id": "tencent",
+					"when": "config.touchfish.enableTencent"
+				}
 			]
 		},
 		"viewsWelcome": [
@@ -700,6 +725,16 @@
 				"command": "touchfish.setDouyinCookie",
 				"title": "设置抖音Cookie",
 				"icon": "$(settings-gear)"
+			},
+			{
+				"command": "touchfish.setTencentCookie",
+				"title": "设置腾讯视频Cookie",
+				"icon": "$(settings-gear)"
+			},
+			{
+				"command": "touchfish.tencent.playPause",
+				"title": "腾讯视频 播放/暂停",
+				"icon": "$(play)"
 			},
 			{
 				"command": "touchfish.openQQMusic",
@@ -807,6 +842,11 @@
 				"command": "touchfish.netease.nextSong",
 				"key": "alt+shift+n",
 				"mac": "alt+shift+n"
+			},
+			{
+				"command": "touchfish.tencent.playPause",
+				"key": "alt+t",
+				"mac": "alt+t"
 			}
 		],
 		"menus": {
@@ -924,6 +964,11 @@
 				{
 					"command": "touchfish.setDouyinCookie",
 					"when": "view == douyin",
+					"group": "navigation"
+				},
+				{
+					"command": "touchfish.setTencentCookie",
+					"when": "view == tencent",
 					"group": "navigation"
 				}
 			]

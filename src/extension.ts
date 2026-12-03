@@ -55,6 +55,7 @@ import { XiaoyuzhouProvider } from "./Providers/xiaoyuzhouProvider";
 import { XProvider } from "./Providers/xProvider";
 import { WereadProvider } from "./Providers/wereadProvider";
 import { DouyinProvider } from "./Providers/douyinProvider";
+import { TencentProvider } from "./Providers/tencentProvider";
 
 import ContextManager from "./utils/extensionContext";
 import { Uri } from "vscode";
@@ -205,6 +206,9 @@ export function activate(context: vscode.ExtensionContext) {
   const douyinProvider = createLazyWebviewProvider(
     () => new DouyinProvider(context),
   );
+  const tencentProvider = createLazyWebviewProvider(
+    () => new TencentProvider(context),
+  );
 
   registerLazyTreeView(
     context,
@@ -325,6 +329,15 @@ export function activate(context: vscode.ExtensionContext) {
       },
     },
   );
+  vscode.window.registerWebviewViewProvider(
+    "tencent",
+    tencentProvider.provider,
+    {
+      webviewOptions: {
+        retainContextWhenHidden: true,
+      },
+    },
+  );
 
   context.subscriptions.push(refresh(itHomeProvider.getInstance));
   context.subscriptions.push(refreshChipHellNews(chiphellProvider.getInstance));
@@ -405,6 +418,25 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.window.showInformationMessage("抖音 Cookie 设置成功");
         const douyinInstance = douyinProvider.getInstance() as DouyinProvider;
         douyinInstance.refreshWebview();
+      }
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("touchfish.tencent.playPause", () => {
+      tencentProvider.getInstance().togglePlay();
+    }),
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand("touchfish.setTencentCookie", async () => {
+      const cookie = await vscode.window.showInputBox({
+        prompt: "请输入腾讯视频 Cookie (可在浏览器登录 v.qq.com 后通过控制台获取)",
+        placeHolder: "vqq_access_token=...; vqq_vusession=...;",
+        ignoreFocusOut: true,
+      });
+      if (cookie !== undefined) {
+        await setConfigByKey("tencentCookie", cookie);
+        vscode.window.showInformationMessage("腾讯视频 Cookie 设置成功");
       }
     }),
   );

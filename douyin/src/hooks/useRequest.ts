@@ -9,11 +9,15 @@ export const useRequest = () => {
   const { message: messageApi } = App.useApp();
 
   const request = useCallback(
-    <T = any>(command: CommandList, payload?: any): Promise<T> => {
+    <T = any>(
+      command: CommandList,
+      payload?: any,
+      timeout?: number
+    ): Promise<T> => {
       const uuid = generateUUID();
 
       return new Promise<T>((resolve, reject) => {
-        messageHandler.addRequest(uuid, resolve, reject);
+        messageHandler.addRequest(uuid, resolve, reject, timeout);
         vscode.postMessage({ command, payload, uuid });
       });
     },

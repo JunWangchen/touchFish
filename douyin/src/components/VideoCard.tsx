@@ -1,4 +1,13 @@
-import { Avatar, Button, Spin, Drawer, List, message } from "antd";
+import {
+  Avatar,
+  Button,
+  Spin,
+  Drawer,
+  List,
+  message,
+  Popover,
+  Dropdown,
+} from "antd";
 import {
   MessageOutlined,
   SoundOutlined,
@@ -12,10 +21,15 @@ import {
   CaretRightOutlined,
   HeartOutlined,
   DownOutlined,
+  ShareAltOutlined,
+  MoreOutlined,
+  CopyOutlined,
+  LinkOutlined,
 } from "@ant-design/icons";
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import Hls from "hls.js";
 import { useRequest } from "../hooks/useRequest";
+import { vscode } from "../utils/vscode";
 import { readProgressiveAudioReply, syncProgressiveAudio } from "../../../webview/softVideoAudio";
 import DanmakuOverlay from "./DanmakuOverlay";
 import LiveDanmakuOverlay from "./LiveDanmakuOverlay";
@@ -385,6 +399,60 @@ export default function VideoCard({
   const suppressPlaybackBriefly = () => {
     suppressPlaybackUntilRef.current = Date.now() + 300;
     ignoreNextContainerClickRef.current = true;
+  };
+
+  // ===== 分享给抖音好友 =====
+  const liveWebRid = String(
+    liveRoom?.owner?.web_rid || liveRoom?.web_rid || "",
+  );
+  const shareLink = useMemo(() => {
+    if (isLive) {
+      return liveWebRid ? `https://live.douyin.com/${liveWebRid}` : "";
+    }
+    return (
+      aweme?.share_info?.share_url ||
+      aweme?.share_url ||
+      (awemeId ? `https://www.douyin.com/video/${awemeId}` : "")
+    );
+  }, [
+    isLive,
+    liveWebRid,
+    aweme?.share_info?.share_url,
+    aweme?.share_url,
+    awemeId,
+  ]);
+
+  const shareTitle = desc || aweme?.share_info?.share_title || "抖音视频";
+
+  const copyToClipboard = useCallback(async (text: string) => {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      vscode.postMessage({ command: "COPY_TO_CLIPBOARD", payload: { text } });
+    }
+  }, []);
+
+  const handleCopyShareLink = async (event: React.MouseEvent) => {
+    stopCardClick(event);
+    suppressPlaybackBriefly();
+    if (!shareLink) {
+      messageApi.warning("暂无可分享的链接");
+      return;
+    }
+    await copyToClipboard(shareLink);
+    messageApi.success("链接已复制，打开抖音粘贴给好友");
+  };
+
+  const handleCopyShareText = async (event: React.MouseEvent) => {
+    stopCardClick(event);
+    suppressPlaybackBriefly();
+    if (!shareLink) {
+      messageApi.warning("暂无可分享的链接");
+      return;
+    }
+    await copyToClipboard(`${shareTitle}\n${shareLink}`);
+    messageApi.success("分享文案已复制，打开抖音粘贴给好友");
   };
 
   // ===== 核心播放逻辑 =====
@@ -966,32 +1034,54 @@ export default function VideoCard({
               onClick={handleOpenComments}
             />
           )}
-          <Button
-            color={danmakuEnabled ? "primary" : "default"}
-            shape="circle"
-            variant="filled"
-            icon={<CommentOutlined />}
-            title={danmakuEnabled ? "关闭弹幕" : "开启弹幕"}
-            onClick={(event) => {
-              stopCardClick(event);
-              setDanmakuEnabled((enabled) => {
-                localStorage.setItem(
-                  "douyin.danmaku.enabled",
-                  String(!enabled),
-                );
-                return !enabled;
-              });
-            }}
-          />
-          <Button
-            color={isPictureInPicture ? "primary" : "default"}
-            shape="circle"
-            variant="filled"
-            icon={<ImportOutlined />}
-            aria-label={isPictureInPicture ? "退出画中画" : "进入画中画"}
-            title={isPictureInPicture ? "退出画中画" : "画中画"}
-            onClick={togglePictureInPicture}
-          />
+          <Popover
+            trigger="click"
+            placement="top"
+            overlayClassName="dy-share-popover"
+            content={
+              <div className="dy-share-panel" onClick={stopCardClick}>
+                <div className="dy-share-title">分享给抖音好友</div>
+                <div
+                  className={`dy-share-link ${shareLink ? "" : "empty"}`}
+                  title={shareLink || "该内容暂无可分享链接"}
+                >
+                  {shareLink || "该内容暂无可分享链接"}
+                </div>
+                <div className="dy-share-btns">
+                  <Button
+                    size="small"
+                    type="primary"
+                    danger
+                    icon={<LinkOutlined />}
+                    disabled={!shareLink}
+                    onClick={handleCopyShareLink}
+                  >
+                    复制链接
+                  </Button>
+                  <Button
+                    size="small"
+                    icon={<CopyOutlined />}
+                    disabled={!shareLink}
+                    onClick={handleCopyShareText}
+                  >
+                    复制文案
+                  </Button>
+                </div>
+                <div className="dy-share-tip">
+                  复制后打开抖音 App，粘贴发送给好友
+                </div>
+              </div>
+            }
+          >
+            <Button
+              color="default"
+              shape="circle"
+              variant="filled"
+              icon={<ShareAltOutlined />}
+              title="分享给抖音好友"
+              onClick={stopCardClick}
+            />
+          </Popover>
           <Button
             color={isMuted ? "danger" : "default"}
             shape="circle"
@@ -1004,6 +1094,43 @@ export default function VideoCard({
               onToggleMute();
             }}
           />
+          <Dropdown
+            trigger={["click"]}
+            placement="top"
+            menu={{
+              items: [
+                {
+                  key: "danmaku",
+                  icon: <CommentOutlined />,
+                  label: danmakuEnabled ? "关闭弹幕" : "开启弹幕",
+                  onClick: () => {
+                    setDanmakuEnabled((enabled) => {
+                      localStorage.setItem(
+                        "douyin.danmaku.enabled",
+                        String(!enabled),
+                      );
+                      return !enabled;
+                    });
+                  },
+                },
+                {
+                  key: "pip",
+                  icon: <ImportOutlined />,
+                  label: isPictureInPicture ? "退出画中画" : "画中画",
+                  onClick: () => togglePictureInPicture(),
+                },
+              ],
+            }}
+          >
+            <Button
+              color="default"
+              shape="circle"
+              variant="filled"
+              icon={<MoreOutlined />}
+              title="更多"
+              onClick={stopCardClick}
+            />
+          </Dropdown>
         </div>
       </div>
 

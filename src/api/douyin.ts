@@ -629,3 +629,98 @@ export const getDouyinUserProfile = async (secUserId: string) => {
   );
   return response.data;
 };
+
+/**
+ * 搜索抖音视频
+ * 接口: https://www.douyin.com/aweme/v1/web/general/search/single/
+ */
+export const searchDouyinVideo = async (
+  keyword: string,
+  offset: number = 0,
+  count: number = 12,
+) => {
+  try {
+    const params = new URLSearchParams({
+      device_platform: "webapp",
+      aid: "6383",
+      channel: "channel_pc_web",
+      search_channel: "aweme_general",
+      keyword,
+      search_source: "normal_search",
+      query_correct_type: "1",
+      is_filter_search: "0",
+      from_group_id: "",
+      offset: String(offset),
+      count: String(count),
+      need_filter_settings: "1",
+      list_type: "single",
+      search_id: "",
+      is_pull_refresh: "0",
+      hot_search: "0",
+      pc_client_type: "1",
+      version_code: "170400",
+      version_name: "17.4.0",
+      cookie_enabled: "true",
+      browser_language: "zh-CN",
+      browser_platform: "Win32",
+      browser_name: "Chrome",
+      browser_version: "150.0.0.0",
+      browser_online: "true",
+      engine_name: "Blink",
+      engine_version: "150.0.0.0",
+      os_name: "Windows",
+      os_version: "10",
+      platform: "PC",
+    });
+
+    const apiPath = `https://www.douyin.com/aweme/v1/web/general/search/single/?${params.toString()}`;
+    const response = await signedGet(apiPath, {
+      Referer: `https://www.douyin.com/search/${encodeURIComponent(keyword)}`,
+    });
+    const body = response.data || {};
+
+    if (body.status_code !== 0) {
+      const needLogin = body.status_code === 2483;
+      return {
+        status_code: body.status_code ?? -1,
+        status_msg: needLogin
+          ? "搜索需要登录抖音，请先点击右上角登录"
+          : body.status_msg || "搜索失败，请检查 Cookie 是否有效",
+        need_login: needLogin,
+        aweme_list: [],
+        cursor: offset,
+        has_more: 0,
+      };
+    }
+
+    // 综合搜索结果里混有用户/直播/图集等条目，只保留可播放的视频
+    const sourceList = Array.isArray(body.data)
+      ? body.data
+      : Array.isArray(body.aweme_list)
+        ? body.aweme_list
+        : [];
+    const awemeList = sourceList
+      .map((item: any) => item?.aweme_info || item)
+      .filter(
+        (item: any) =>
+          item?.aweme_id && item?.video && isPlayableDouyinFeedItem(item),
+      );
+
+    return {
+      status_code: 0,
+      aweme_list: awemeList,
+      cursor: body.cursor ?? offset + count,
+      has_more: body.has_more ? 1 : 0,
+    };
+  } catch (error: any) {
+    showError(`搜索抖音视频失败: ${error.message}`);
+    return {
+      status_code: -1,
+      status_msg: error.message,
+      aweme_list: [],
+      cursor: offset,
+      has_more: 0,
+    };
+  }
+};
+

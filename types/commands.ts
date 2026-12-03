@@ -226,6 +226,7 @@ export type CommandList =
   // Douyin Commands
   | "DY_GET_HOME_FEED"
   | "DY_GET_FAVORITES"
+  | "DY_SEARCH"
   | "DY_SAVE_COOKIE"
   | "DY_OPEN_COOKIE_SETTING"
   | "DY_GET_COMMENTS"
@@ -239,7 +240,10 @@ export type CommandList =
   | "DY_GET_PLAYABLE_LIVE"
   | "DY_START_LIVE_DANMAKU"
   | "DY_STOP_LIVE_DANMAKU"
-  | "DY_LIKE_VIDEO";
+  | "DY_LIKE_VIDEO"
+  | "DY_QR_LOGIN"
+  | "DY_LOGOUT"
+  | "DY_GET_AUTH_STATE";
 
 export type ZhihuCommandList =
   | "ZHIHU_GETDATA"

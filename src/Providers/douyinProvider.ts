@@ -11,6 +11,7 @@ import {
   getDouyinLiveFeed,
   getDouyinPlayableLiveRoom,
   resolveDouyinPlayUrl,
+  searchDouyinVideo,
   getDouyinUserPosts,
   getDouyinUserProfile,
   getDouyinHeaders,
@@ -19,6 +20,8 @@ import { BaseWebviewProvider, IncomingMessage } from "./baseWebviewProvider";
 import { DouyinLiveDanmakuSession } from "../api/douyinLiveDanmaku";
 import { DouyinMediaProxy } from "../api/douyinMediaProxy";
 import { DouyinBrowserFavorites } from "../api/douyinBrowserFavorites";
+import { DouyinBrowserLogin } from "../api/douyinBrowserLogin";
+import { setConfigByKey } from "../core/config";
 
 interface DouyinMessage<T = any> {
   command: string;
@@ -31,6 +34,7 @@ export class DouyinProvider extends BaseWebviewProvider {
   private liveDanmakuSession?: DouyinLiveDanmakuSession;
   private readonly mediaProxy: DouyinMediaProxy;
   private readonly browserFavorites = new DouyinBrowserFavorites();
+  private readonly browserLogin = new DouyinBrowserLogin();
 
   constructor(context: ExtensionContext) {
     super(context, {
@@ -89,6 +93,18 @@ export class DouyinProvider extends BaseWebviewProvider {
             .getConfiguration("touchfish")
             .get<string>("douyinCookie") || "";
         const data = await this.browserFavorites.get(maxCursor, cookie);
+        webviewView.webview.postMessage({ payload: data, uuid });
+        break;
+      }
+      case "DY_SEARCH": {
+        const { keyword, offset } = (payload || {}) as {
+          keyword?: string;
+          offset?: number;
+        };
+        if (!keyword || !keyword.trim()) {
+          throw new Error("搜索关键词不能为空");
+        }
+        const data = await searchDouyinVideo(keyword.trim(), offset || 0);
         webviewView.webview.postMessage({ payload: data, uuid });
         break;
       }
@@ -224,6 +240,57 @@ export class DouyinProvider extends BaseWebviewProvider {
       }
       case "DY_OPEN_COOKIE_SETTING": {
         await vscode.commands.executeCommand("touchfish.setDouyinCookie");
+        break;
+      }
+      case "DY_GET_AUTH_STATE": {
+        const cookie =
+          vscode.workspace
+            .getConfiguration("touchfish")
+            .get<string>("douyinCookie") || "";
+        webviewView.webview.postMessage({
+          payload: { isLoggedIn: Boolean(cookie.trim()) },
+          uuid,
+        });
+        break;
+      }
+      case "DY_QR_LOGIN": {
+        try {
+          const result = await vscode.window.withProgress(
+            {
+              location: vscode.ProgressLocation.Notification,
+              title: "等待抖音扫码登录…",
+              cancellable: false,
+            },
+            () => this.browserLogin.login(),
+          );
+          await setConfigByKey("douyinCookie", result.cookie);
+          webviewView.webview.postMessage({
+            payload: { success: true },
+            uuid,
+          });
+          webviewView.webview.postMessage({
+            command: "DY_AUTH_SYNC",
+            payload: { isLoggedIn: true },
+          });
+          webviewView.webview.postMessage({ command: "DY_FORCE_REFRESH" });
+        } catch (error: any) {
+          webviewView.webview.postMessage({
+            payload: {
+              success: false,
+              message: error?.message || "扫码登录失败",
+            },
+            uuid,
+          });
+        }
+        break;
+      }
+      case "DY_LOGOUT": {
+        await setConfigByKey("douyinCookie", "");
+        webviewView.webview.postMessage({ payload: { success: true }, uuid });
+        webviewView.webview.postMessage({
+          command: "DY_AUTH_SYNC",
+          payload: { isLoggedIn: false },
+        });
         break;
       }
     }
