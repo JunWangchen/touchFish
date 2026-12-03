@@ -820,6 +820,22 @@
 				"command": "touchfish.setNeteaseCookie",
 				"title": "设置网易云 Cookie",
 				"icon": "$(settings-gear)"
+			},
+			{
+				"command": "touchfish.background.toggle",
+				"title": "背景视频：播放/暂停"
+			},
+			{
+				"command": "touchfish.background.install",
+				"title": "背景视频：注入到编辑器"
+			},
+			{
+				"command": "touchfish.background.uninstall",
+				"title": "背景视频：还原编辑器"
+			},
+			{
+				"command": "touchfish.background.status",
+				"title": "背景视频：诊断信息"
 			}
 		],
 		"keybindings": [

@@ -1,0 +1,324 @@
+/*
+ * 腾讯视频侧栏 Webview：只做栏目 / 搜索 / 剧集选择，
+ * 播放交给编辑器背景层（见 src/background）。
+ */
+import { KsnCategory } from "../api/ksnnhbj";
+
+export interface TencentViewOptions {
+  patched: boolean;
+}
+
+export function getTencentViewHtml(
+  categories: KsnCategory[],
+  options: TencentViewOptions,
+): string {
+  const patched = options.patched ? "true" : "false";
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https: http:;" />
+  <title>腾讯视频</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; overflow: hidden;
+      background: transparent; color: var(--vscode-foreground, #ddd);
+      font-family: var(--vscode-font-family, sans-serif);
+      font-size: var(--vscode-font-size, 12px);
+    }
+    .wrap { display: flex; flex-direction: column; height: 100%; }
+    .brand {
+      padding: 8px 9px 5px; font-weight: 600; letter-spacing: .4px;
+      color: var(--vscode-textLink-foreground, #4ea1ff);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .cats { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 8px 6px; }
+    .cat {
+      padding: 2px 7px; border-radius: 10px; cursor: pointer; font-size: 11px;
+      border: 1px solid var(--vscode-panel-border, rgba(128,128,128,.35));
+      color: var(--vscode-descriptionForeground, #bbb);
+    }
+    .cat.active {
+      background: var(--vscode-button-background, #0e639c);
+      color: var(--vscode-button-foreground, #fff); border-color: transparent;
+    }
+    .search {
+      margin: 0 8px 6px; padding: 4px 6px; width: calc(100% - 16px);
+      border-radius: 4px; outline: none; font-size: 11px;
+      border: 1px solid var(--vscode-input-border, rgba(128,128,128,.35));
+      background: var(--vscode-input-background, rgba(255,255,255,.08));
+      color: var(--vscode-input-foreground, inherit);
+    }
+    .search-bar {
+      display: flex; align-items: center; gap: 6px; padding: 0 8px 6px;
+      font-size: 10px; color: var(--vscode-descriptionForeground, #bbb);
+    }
+    .search-bar[hidden] { display: none; }
+    .search-bar span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .list { flex: 1; overflow-y: auto; padding: 0 4px 6px; }
+    .list::-webkit-scrollbar, .eps::-webkit-scrollbar { width: 5px; }
+    .list::-webkit-scrollbar-thumb, .eps::-webkit-scrollbar-thumb { background: rgba(128,128,128,.4); border-radius: 3px; }
+    .card {
+      display: flex; gap: 6px; align-items: center; padding: 5px 4px;
+      border-radius: 5px; cursor: pointer;
+    }
+    .card:hover, .card.active { background: rgba(128,128,128,.2); }
+    .card img { width: 30px; height: 44px; object-fit: cover; border-radius: 3px; background: #222; flex: none; }
+    .card .meta { min-width: 0; flex: 1; }
+    .card .name { font-size: 11px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .card .sub { font-size: 10px; color: var(--vscode-descriptionForeground, #999); margin-top: 3px; }
+    .eps {
+      display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px;
+      max-height: 116px; overflow-y: auto;
+      border-top: 1px solid var(--vscode-panel-border, rgba(128,128,128,.3));
+    }
+    .eps[hidden] { display: none; }
+    .ep {
+      padding: 2px 6px; border-radius: 4px; cursor: pointer; font-size: 10px;
+      border: 1px solid var(--vscode-panel-border, rgba(128,128,128,.35));
+      color: var(--vscode-descriptionForeground, #bbb);
+    }
+    .ep.active {
+      background: var(--vscode-button-background, #0e639c);
+      color: var(--vscode-button-foreground, #fff); border-color: transparent;
+    }
+    .foot {
+      display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+      padding: 6px 8px; border-top: 1px solid var(--vscode-panel-border, rgba(128,128,128,.3));
+    }
+    .foot label { display: flex; align-items: center; gap: 3px; font-size: 10px; white-space: nowrap; }
+    .foot input[type="range"] { width: 48px; accent-color: var(--vscode-focusBorder, #007fd4); }
+    button {
+      padding: 2px 7px; font-size: 10px; cursor: pointer; border-radius: 4px;
+      border: 1px solid var(--vscode-panel-border, rgba(128,128,128,.35));
+      background: var(--vscode-button-secondaryBackground, rgba(128,128,128,.18));
+      color: inherit;
+    }
+    button:hover { filter: brightness(1.15); }
+    .hint { padding: 8px; font-size: 10px; color: var(--vscode-descriptionForeground, #999); line-height: 1.6; }
+    #toast {
+      position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%);
+      padding: 4px 10px; border-radius: 5px; font-size: 11px; max-width: 90%;
+      background: rgba(0,0,0,.75); color: #fff; opacity: 0;
+      transition: opacity .2s; pointer-events: none;
+    }
+    #toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="brand">腾讯视频 · 背景播放</div>
+    <div class="cats" id="cats"></div>
+    <input id="search" class="search" placeholder="搜索片名后回车" />
+    <div class="search-bar" id="searchBar" hidden>
+      <span id="searchLabel"></span>
+      <button id="clearSearch" type="button">返回榜单</button>
+    </div>
+    <div class="list" id="list"></div>
+    <div class="eps" id="eps" hidden></div>
+    <div class="foot">
+      <button id="bgToggleBtn" type="button">暂停/继续</button>
+      <button id="nextBtn" type="button">下一集</button>
+      <button id="hideBtn" type="button">隐藏背景</button>
+      <label>透明 <input id="bgOpacity" type="range" min="10" max="100" /></label>
+      <button id="restoreBtn" type="button">还原编辑器</button>
+    </div>
+  </div>
+  <div id="toast"></div>
+  <script>
+    const vscode = acquireVsCodeApi();
+    const PATCHED = ${patched};
+    const listEl = document.getElementById('list');
+    const catsEl = document.getElementById('cats');
+    const epsEl = document.getElementById('eps');
+    const toastEl = document.getElementById('toast');
+    const categories = ${JSON.stringify(categories)};
+    const pending = new Map();
+    let seq = 0;
+    let toastTimer = null;
+    const state = {
+      category: categories.length ? categories[0].id : 2,
+      page: 1, vod: null, episodes: [], index: -1, keyword: '',
+      currentUrl: '', currentTitle: '', bgPlaying: true
+    };
+
+    function toast(text) {
+      toastEl.textContent = text;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 2400);
+    }
+    function esc(text) {
+      return String(text == null ? '' : text).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+      });
+    }
+    function request(command, payload) {
+      return new Promise(function (resolve) {
+        const uuid = 'k' + (++seq);
+        pending.set(uuid, resolve);
+        vscode.postMessage({ command: command, payload: payload || {}, uuid: uuid });
+      });
+    }
+    window.addEventListener('message', function (event) {
+      const msg = event.data || {};
+      if (msg.uuid && pending.has(msg.uuid)) {
+        pending.get(msg.uuid)(msg.payload || {});
+        pending.delete(msg.uuid);
+        return;
+      }
+      if (msg.command === 'TOGGLE_PLAY') toggleBackground();
+      else if (msg.command === 'NEXT_EPISODE') nextEpisode();
+      else if (msg.command === 'REFRESH') location.reload();
+    });
+
+    function renderCats() {
+      catsEl.innerHTML = categories.map(function (c) {
+        return '<span class="cat' + (c.id === state.category ? ' active' : '') + '" data-id="' + c.id + '">' + esc(c.name) + '</span>';
+      }).join('');
+      catsEl.querySelectorAll('.cat').forEach(function (el) {
+        el.addEventListener('click', function () {
+          state.category = Number(el.dataset.id);
+          state.page = 1;
+          state.keyword = '';
+          document.getElementById('searchBar').hidden = true;
+          localStorage.setItem('ksn.category', String(state.category));
+          renderCats();
+          loadList();
+        });
+      });
+    }
+
+    async function loadList(page) {
+      state.page = page || 1;
+      listEl.innerHTML = '<div class="hint">加载中...</div>';
+      const res = state.keyword
+        ? await request('KSN_SEARCH', { keyword: state.keyword, page: state.page })
+        : await request('KSN_LIST', { categoryId: state.category, page: state.page });
+      if (!res.ok) { listEl.innerHTML = '<div class="hint">' + esc(res.msg) + '</div>'; return; }
+      if (!res.list.length) { listEl.innerHTML = '<div class="hint">暂无内容</div>'; return; }
+      if (!PATCHED) {
+        listEl.insertAdjacentHTML('afterbegin', '<div class="hint">首次播放会注入编辑器背景层，需要重载窗口一次。</div>');
+      }
+      listEl.innerHTML += res.list.map(function (v, i) {
+        return '<div class="card" data-i="' + i + '">' +
+          '<img loading="lazy" src="' + esc(v.pic) + '" alt="" />' +
+          '<div class="meta"><div class="name">' + esc(v.name) + '</div>' +
+          '<div class="sub">' + esc(v.remarks || v.year || '') + (v.score ? ' · ' + v.score : '') + '</div></div>' +
+        '</div>';
+      }).join('');
+      const cards = listEl.querySelectorAll('.card');
+      cards.forEach(function (el) {
+        el.addEventListener('click', function () {
+          cards.forEach(function (x) { x.classList.remove('active'); });
+          el.classList.add('active');
+          selectVod(res.list[Number(el.dataset.i)]);
+        });
+      });
+    }
+
+    async function selectVod(vod) {
+      state.vod = vod;
+      state.episodes = [];
+      state.index = -1;
+      epsEl.hidden = true;
+      const res = await request('KSN_DETAIL', { id: vod.id });
+      if (!res.ok) { toast(res.msg); return; }
+      state.episodes = res.episodes || [];
+      epsEl.hidden = state.episodes.length === 0;
+      epsEl.innerHTML = state.episodes.map(function (ep, i) {
+        return '<span class="ep" data-i="' + i + '">' + esc(ep.name) + '</span>';
+      }).join('');
+      epsEl.querySelectorAll('.ep').forEach(function (el) {
+        el.addEventListener('click', function () { selectEpisode(Number(el.dataset.i)); });
+      });
+      localStorage.setItem('ksn.vodId', String(vod.id));
+      if (state.episodes.length) { await selectEpisode(0); }
+      else { toast('该剧暂无可播放剧集'); }
+    }
+
+    async function selectEpisode(index) {
+      if (!state.vod || index < 0 || index >= state.episodes.length) { return; }
+      state.index = index;
+      const ep = state.episodes[index];
+      epsEl.querySelectorAll('.ep').forEach(function (el, i) { el.classList.toggle('active', i === index); });
+      const res = await request('KSN_PLAY', { id: state.vod.id, nid: ep.nid });
+      if (!res.ok || !res.url) { toast(res.msg || '播放地址获取失败'); return; }
+      localStorage.setItem('ksn.nid', String(ep.nid));
+      state.currentUrl = res.url;
+      state.currentTitle = state.vod.name + ' · 第' + ep.name + '集';
+      const bg = await request('BG_PLAY', { url: state.currentUrl, title: state.currentTitle });
+      if (!bg.ok) { toast(bg.msg || '背景投放失败'); return; }
+      state.bgPlaying = true;
+      toast(bg.reload ? '已注入背景，重载窗口后生效' : '已投放到编辑器背景');
+    }
+
+    function nextEpisode() {
+      if (state.index < state.episodes.length - 1) { selectEpisode(state.index + 1); }
+      else { toast('已经是最后一集'); }
+    }
+    async function toggleBackground() {
+      const res = await request('BG_TOGGLE', {});
+      if (!res.ok) { toast(res.msg || '还没有可暂停的视频'); return; }
+      state.bgPlaying = !state.bgPlaying;
+    }
+
+    document.getElementById('bgToggleBtn').addEventListener('click', function () { void toggleBackground(); });
+    document.getElementById('nextBtn').addEventListener('click', nextEpisode);
+    document.getElementById('hideBtn').addEventListener('click', async function () {
+      await request('BG_HIDE', {});
+      toast('背景已隐藏');
+    });
+    document.getElementById('restoreBtn').addEventListener('click', function () {
+      vscode.postMessage({ command: 'BG_UNINSTALL', payload: {} });
+    });
+    document.getElementById('search').addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') { return; }
+      const keyword = e.target.value.trim();
+      if (!keyword) { return; }
+      state.keyword = keyword;
+      state.page = 1;
+      document.getElementById('searchLabel').textContent = '搜索：' + keyword;
+      document.getElementById('searchBar').hidden = false;
+      loadList(1);
+    });
+    document.getElementById('clearSearch').addEventListener('click', function () {
+      state.keyword = '';
+      state.page = 1;
+      document.getElementById('search').value = '';
+      document.getElementById('searchBar').hidden = true;
+      loadList(1);
+    });
+
+    const bgOpacityEl = document.getElementById('bgOpacity');
+    let bgTimer = null;
+    bgOpacityEl.value = String(Number(localStorage.getItem('ksn.bgOpacity') || '60'));
+    bgOpacityEl.addEventListener('input', function () {
+      localStorage.setItem('ksn.bgOpacity', bgOpacityEl.value);
+      clearTimeout(bgTimer);
+      bgTimer = setTimeout(function () {
+        void request('BG_OPACITY', { value: Number(bgOpacityEl.value) / 100 });
+      }, 120);
+    });
+    void request('BG_OPACITY', { value: Number(bgOpacityEl.value) / 100 });
+
+    const savedCategory = Number(localStorage.getItem('ksn.category'));
+    if (categories.some(function (c) { return c.id === savedCategory; })) { state.category = savedCategory; }
+    renderCats();
+    loadList().then(async function () {
+      const vodId = Number(localStorage.getItem('ksn.vodId'));
+      const nid = Number(localStorage.getItem('ksn.nid'));
+      if (!vodId || !nid) { return; }
+      const res = await request('KSN_DETAIL', { id: vodId });
+      if (!res.ok) { return; }
+      const found = (res.episodes || []).findIndex(function (ep) { return ep.nid === nid; });
+      await selectVod({ id: vodId, name: res.name, pic: res.pic, remarks: res.remarks });
+      if (found >= 0 && state.episodes[found]) { await selectEpisode(found); }
+    });
+  </script>
+</body>
+</html>
+`;
+}

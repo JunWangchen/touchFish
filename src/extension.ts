@@ -56,10 +56,13 @@ import { XProvider } from "./Providers/xProvider";
 import { WereadProvider } from "./Providers/wereadProvider";
 import { DouyinProvider } from "./Providers/douyinProvider";
 import { TencentProvider } from "./Providers/tencentProvider";
+import { BackgroundController } from "./background/backgroundController";
 
 import ContextManager from "./utils/extensionContext";
 import { Uri } from "vscode";
 import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 import { ReadState } from "./core/readState";
 import { setConfigByKey } from "./core/config";
 import { MusicStatusBar } from "./core/musicStatusBar";
@@ -206,8 +209,12 @@ export function activate(context: vscode.ExtensionContext) {
   const douyinProvider = createLazyWebviewProvider(
     () => new DouyinProvider(context),
   );
+  const background = new BackgroundController(context);
+  context.subscriptions.push({ dispose: () => background.dispose() });
+  void background.restore();
+
   const tencentProvider = createLazyWebviewProvider(
-    () => new TencentProvider(context),
+    () => new TencentProvider(context, background),
   );
 
   registerLazyTreeView(
@@ -425,6 +432,29 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand("touchfish.tencent.playPause", () => {
       tencentProvider.getInstance().togglePlay();
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("touchfish.background.toggle", () => {
+      void background.toggle();
+    }),
+    vscode.commands.registerCommand("touchfish.background.install", () => {
+      void background.install();
+    }),
+    vscode.commands.registerCommand("touchfish.background.uninstall", () => {
+      void background.uninstall();
+    }),
+    vscode.commands.registerCommand("touchfish.background.status", async () => {
+      const text = await background.diagnosticsDetailed();
+      const file = path.join(os.tmpdir(), `touchfish-bg-${Date.now()}.json`);
+      try {
+        fs.writeFileSync(file, text, "utf8");
+        const doc = await vscode.workspace.openTextDocument(Uri.file(file));
+        await vscode.window.showTextDocument(doc, { preview: true });
+      } catch {
+        void vscode.window.showInformationMessage(text.slice(0, 200));
+      }
     }),
   );
   context.subscriptions.push(
