@@ -67,6 +67,20 @@ a {
   }
 }
 
+// 播放列表展开时的全屏阴影层，点击可关闭列表
+.bilibili-playlist-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1080;
+  background: rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+}
+
+// 阴影之上、播放条之下，避免挡住播放条里的分集按钮
+.bilibili-app.playlist-open .ant-float-btn-group {
+  z-index: 1090 !important;
+}
+
 .ant-dropdown .ant-dropdown-menu,
 .ant-tabs-dropdown .ant-tabs-dropdown-menu,
 .ant-message .ant-message-notice-wrapper .ant-message-notice-content {
@@ -354,11 +368,26 @@ a {
         font-size: 18px;
         cursor: pointer;
         z-index: 40;
+        opacity: 0;
         transition: all 0.2s ease;
 
         &:hover {
           background: #fb7299;
         }
+      }
+
+      // 播放时只显示画面，控件与关闭按钮悬停才出现
+      // 仅用透明度控制显示，保留点击能力，避免和 ArtPlayer 自身状态冲突
+      &:hover .video-close-btn,
+      &:hover .art-bottom,
+      &:hover .art-top {
+        opacity: 1;
+      }
+
+      .art-bottom,
+      .art-top {
+        opacity: 0;
+        transition: opacity 0.2s ease;
       }
     }
 
@@ -825,6 +854,17 @@ a {
     gap: 10px;
   }
 
+  // 播放时隐藏信息与控制按钮，鼠标悬停在播放条上才显示
+  &:hover .playbar-info,
+  &:hover .playbar-bottom > .ant-btn {
+    opacity: 1;
+  }
+
+  .playbar-bottom > .ant-btn {
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+
   .playbar-info {
     flex: 1;
     display: flex;
@@ -832,6 +872,8 @@ a {
     gap: 10px;
     min-width: 0;
     cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.2s ease;
 
     .playbar-text-info {
       flex: 1;
@@ -871,6 +913,16 @@ a {
   }
 }
 
+// 没有正在播放的视频时，只展示播放列表面板
+.playbar.playbar-no-video .playbar-bottom {
+  display: none;
+}
+
+// 播放时播放列表面板默认不显示，鼠标悬停播放条才展开
+.playbar:not(:hover) .playbar-playlist-inner {
+  display: none;
+}
+
 // 内部播放列表样式（在 playbar 内向下展开）
 .playbar-playlist-inner {
   width: 100%;
@@ -905,60 +957,74 @@ a {
       font-size: 13px;
     }
 
-    .playbar-playlist-item {
+    .playbar-playlist-row {
       display: flex;
       align-items: center;
-      padding: 8px 12px;
-      gap: 10px;
-      cursor: pointer;
-      transition: background 0.2s ease;
 
-      &:hover {
-        background: var(--vscode-list-hoverBackground);
-      }
-
-      &.active {
-        background: color-mix(in srgb, #00a1d6 20%, transparent);
-      }
-
-      img {
-        width: 48px;
-        height: 32px;
-        border-radius: 4px;
-        object-fit: cover;
-      }
-
-      .playbar-playlist-item-info {
+      .playbar-playlist-item {
         flex: 1;
         min-width: 0;
+        display: flex;
+        align-items: center;
+        padding: 8px 12px;
+        gap: 10px;
+        cursor: pointer;
+        transition: background 0.2s ease;
 
-        .playbar-playlist-item-title {
-          font-size: 13px;
-          color: var(--vscode-foreground);
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
+        &:hover {
+          background: var(--vscode-list-hoverBackground);
         }
 
-        .playbar-playlist-item-author {
-          font-size: 11px;
-          color: var(--vscode-descriptionForeground);
-          margin-top: 2px;
+        &.active {
+          background: color-mix(in srgb, #00a1d6 20%, transparent);
+        }
+
+        img {
+          width: 48px;
+          height: 32px;
+          border-radius: 4px;
+          object-fit: cover;
+        }
+
+        .playbar-playlist-item-info {
+          flex: 1;
+          min-width: 0;
+
+          .playbar-playlist-item-title {
+            font-size: 13px;
+            color: var(--vscode-foreground);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+          }
+
+          .playbar-playlist-item-author {
+            font-size: 11px;
+            color: var(--vscode-descriptionForeground);
+            margin-top: 2px;
+          }
+
+          .playbar-playlist-item-episodes {
+            font-size: 11px;
+            color: var(--vscode-textLink-foreground);
+            margin-top: 2px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+          }
         }
       }
 
       .playbar-playlist-item-remove {
-        opacity: 0;
+        flex: none;
+        margin-right: 8px;
+        opacity: 0.8;
         color: var(--vscode-descriptionForeground);
-        transition: all 0.2s ease;
 
         &:hover {
           color: #fb7299;
+          opacity: 1;
         }
-      }
-
-      &:hover .playbar-playlist-item-remove {
-        opacity: 1;
       }
     }
   }

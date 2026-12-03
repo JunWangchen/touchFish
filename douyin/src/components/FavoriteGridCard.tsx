@@ -1,11 +1,12 @@
-import { HeartFilled } from "@ant-design/icons";
+import { HeartFilled, HeartOutlined } from "@ant-design/icons";
 
 interface FavoriteGridCardProps {
   aweme: any;
   onClick: () => void;
+  liked?: boolean;
 }
 
-export default function FavoriteGridCard({ aweme, onClick }: FavoriteGridCardProps) {
+export default function FavoriteGridCard({ aweme, onClick, liked = false }: FavoriteGridCardProps) {
   const { desc, video, statistics } = aweme;
   const coverUrl = video?.cover?.url_list?.[0] || "";
 
@@ -31,7 +32,11 @@ export default function FavoriteGridCard({ aweme, onClick }: FavoriteGridCardPro
       <div className="grid-info-bar">
         <div className="grid-title">{desc || "无描述"}</div>
         <div className="grid-stats">
-          <HeartFilled style={{ color: "#fe2c55" }} />
+          {liked ? (
+            <HeartFilled style={{ color: "#fe2c55" }} />
+          ) : (
+            <HeartOutlined />
+          )}
           <span>{formatCount(statistics?.digg_count)}</span>
         </div>
       </div>

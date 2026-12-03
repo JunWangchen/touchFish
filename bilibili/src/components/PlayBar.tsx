@@ -3,7 +3,6 @@
  */
 import React, { useRef, useEffect, useMemo, useCallback } from "react";
 import {
-  UnorderedListOutlined,
   OrderedListOutlined,
   CloseOutlined,
   DeleteOutlined,
@@ -11,7 +10,6 @@ import {
   PauseOutlined,
   CaretRightOutlined,
   PlayCircleFilled,
-  FullscreenExitOutlined,
   CommentOutlined,
   PlaySquareOutlined,
 } from "@ant-design/icons";
@@ -33,11 +31,9 @@ const PlayBar: React.FC = () => {
     isPlaying,
     playlist,
     isPlaylistOpen,
-    isExpanded,
     isDanmakuOpen,
     togglePlay,
-    togglePlaylistOpen,
-    toggleExpand,
+    closePlayer,
     toggleDanmakuOpen,
     setCurrentVideo,
     setVideoUrl,
@@ -50,78 +46,6 @@ const PlayBar: React.FC = () => {
 
   const [isPagesOpen, setIsPagesOpen] = React.useState(false);
   const [isSeasonOpen, setIsSeasonOpen] = React.useState(false);
-
-  // 悬浮球拖拽状态
-  const [pos, setPos] = React.useState<{ x: number; y: number } | null>(null);
-  const [isDragging, setIsDragging] = React.useState(false);
-  const dragRef = React.useRef<{
-    dragging: boolean;
-    startX: number;
-    startY: number;
-    origX: number;
-    origY: number;
-    moved: boolean;
-  }>({ dragging: false, startX: 0, startY: 0, origX: 0, origY: 0, moved: false });
-
-  // 记录本次按下是否来自播放/暂停小圆钮，避免它同时触发展开
-  const ignoreTapRef = React.useRef(false);
-
-  const handleDragStart = (e: React.PointerEvent) => {
-    if (isExpanded) return; // 展开时不拖拽
-    ignoreTapRef.current = false;
-    const el = e.currentTarget as HTMLElement;
-    const rect = el.getBoundingClientRect();
-    dragRef.current = {
-      dragging: true,
-      startX: e.clientX,
-      startY: e.clientY,
-      origX: rect.left,
-      origY: rect.top,
-      moved: false,
-    };
-    setIsDragging(true);
-    try {
-      el.setPointerCapture(e.pointerId);
-    } catch {
-      // 某些环境下不支持指针捕获，忽略即可
-    }
-  };
-
-  const handleDragMove = (e: React.PointerEvent) => {
-    if (!dragRef.current.dragging) return;
-    const dx = e.clientX - dragRef.current.startX;
-    const dy = e.clientY - dragRef.current.startY;
-    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragRef.current.moved = true;
-    if (!dragRef.current.moved) return;
-    const el = e.currentTarget as HTMLElement;
-    const rect = el.getBoundingClientRect();
-    const maxX = window.innerWidth - rect.width;
-    const maxY = window.innerHeight - rect.height;
-    const nx = Math.min(Math.max(0, dragRef.current.origX + dx), maxX);
-    const ny = Math.min(Math.max(0, dragRef.current.origY + dy), maxY);
-    setPos({ x: nx, y: ny });
-  };
-
-  // 指针捕获后 click 事件不会再落到内部元素，展开动作需要在这里处理
-  const handleDragEnd = (e: React.PointerEvent) => {
-    const wasDragging = dragRef.current.dragging;
-    const wasMoved = dragRef.current.moved;
-    dragRef.current.dragging = false;
-    dragRef.current.moved = false;
-    setIsDragging(false);
-    try {
-      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
-    } catch {
-      // ignore
-    }
-
-    if (!wasDragging || wasMoved || isExpanded) return;
-    if (ignoreTapRef.current) {
-      ignoreTapRef.current = false;
-      return;
-    }
-    if (currentVideo) toggleExpand();
-  };
 
   const currentP = useMemo(() => {
     if (!currentVideo?.pages || currentVideo.pages.length <= 1) return null;
@@ -490,11 +414,9 @@ const PlayBar: React.FC = () => {
     playNext();
   }, [playNext, setIsPlaying, reportEnded, setIgnorePause, setCurrentVideo]);
 
-  const handleExpandClick = (e: React.MouseEvent) => {
+  const handleCloseClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (currentVideo) {
-      toggleExpand();
-    }
+    closePlayer();
   };
 
 
@@ -568,54 +490,27 @@ const PlayBar: React.FC = () => {
         width: "100%",
         height: "100%",
         minHeight: "0",
-        pointerEvents: isExpanded ? "auto" : "none",
+        pointerEvents: "auto",
       }) as React.CSSProperties,
-    [isExpanded],
+    [],
   );
 
   useEffect(() => {
-    if (videoRef.current) {
-      setTimeout(() => {
-        if (videoRef.current) {
-          videoRef.current.autoSize();
-        }
-      }, 100);
-    }
-  }, [isExpanded]);
+    if (!videoUrl || !videoRef.current) return;
+    const timer = setTimeout(() => {
+      videoRef.current?.autoSize();
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [videoUrl]);
+
+  if (!currentVideo && !isPlaylistOpen) return null;
 
   return (
     <>
-      <AnimatePresence>
-        {isExpanded && (
-          <motion.div
-            className="playbar-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2, ease: "easeOut" }}
-            onClick={handleExpandClick}
-          />
-        )}
-      </AnimatePresence>
-
       <div
-        className={`playbar ${isExpanded ? "playbar-expanded" : ""} ${
+        className={`playbar playbar-expanded ${
           isPlaylistOpen ? "playbar-playlist-open" : ""
-        }`}
-        style={
-          pos && !isExpanded
-            ? {
-                left: pos.x,
-                top: pos.y,
-                bottom: "auto",
-                transform: "none",
-                transition: isDragging ? "none" : undefined,
-              }
-            : undefined
-        }
-        onPointerDown={handleDragStart}
-        onPointerMove={handleDragMove}
-        onPointerUp={handleDragEnd}
+        } ${!currentVideo ? "playbar-no-video" : ""}`}
       >
         <AnimatePresence>
           {isPlaylistOpen && (
@@ -630,52 +525,83 @@ const PlayBar: React.FC = () => {
                 <span className="playbar-playlist-title">
                   播放列表 ({playlist.length})
                 </span>
-                {playlist.length > 0 && (
+                <div style={{ display: "flex", gap: 8 }}>
+                  {playlist.length > 0 && (
+                    <Button
+                      color="red"
+                      variant="filled"
+                      onClick={clearPlaylist}
+                      title="清空列表"
+                      shape="circle"
+                    >
+                      <DeleteOutlined />
+                    </Button>
+                  )}
                   <Button
-                    color="red"
-                    variant="filled"
-                    onClick={clearPlaylist}
-                    title="清空列表"
+                    type="text"
+                    onClick={handleCloseClick}
+                    title="关闭播放列表"
                     shape="circle"
                   >
-                    <DeleteOutlined />
+                    <CloseOutlined />
                   </Button>
-                )}
+                </div>
               </div>
               <div className="playbar-playlist-content">
                 {playlist.length === 0 ? (
                   <div className="playbar-playlist-empty">暂无视频</div>
                 ) : (
                   playlist.map((video) => (
-                    <div
-                      key={video.id}
-                      className={`playbar-playlist-item ${
-                        currentVideo?.id === video.id ? "active" : ""
-                      }`}
-                      onClick={() => handlePlayVideo(video)}
-                    >
-                      <img
-                        src={video.pic}
-                        alt={video.title}
-                        referrerPolicy="no-referrer"
-                      />
-                      <div className="playbar-playlist-item-info">
-                        <div className="playbar-playlist-item-title">
-                          {video.title}
-                        </div>
-                        <div className="playbar-playlist-item-author">
-                          {video.owner.name}
+                    <div className="playbar-playlist-row" key={video.id}>
+                      <div
+                        className={`playbar-playlist-item ${
+                          currentVideo?.id === video.id ? "active" : ""
+                        }`}
+                        onClick={() => handlePlayVideo(video)}
+                      >
+                        <img
+                          src={video.pic}
+                          alt={video.title}
+                          referrerPolicy="no-referrer"
+                        />
+                        <div className="playbar-playlist-item-info">
+                          <div className="playbar-playlist-item-title">
+                            {video.title}
+                          </div>
+                          <div className="playbar-playlist-item-author">
+                            {video.owner.name}
+                          </div>
+                          {(video.pages && video.pages.length > 1) ||
+                          video.ugc_season ? (
+                            <div className="playbar-playlist-item-episodes">
+                              {video.pages && video.pages.length > 1
+                                ? `${video.pages.length} 分P`
+                                : ""}
+                              {video.pages &&
+                              video.pages.length > 1 &&
+                              video.ugc_season
+                                ? " · "
+                                : ""}
+                              {video.ugc_season
+                                ? `合集：${video.ugc_season.title}`
+                                : ""}
+                            </div>
+                          ) : null}
                         </div>
                       </div>
-                      <span
+                      <Button
                         className="playbar-playlist-item-remove"
+                        type="text"
+                        size="small"
+                        title="从此列表移除"
                         onClick={(e) => {
                           e.stopPropagation();
                           removeFromPlaylist(video.id);
+                          message.success("已从播放列表移除");
                         }}
                       >
                         <CloseOutlined />
-                      </span>
+                      </Button>
                     </div>
                   ))
                 )}
@@ -799,7 +725,7 @@ const PlayBar: React.FC = () => {
                     onEnded={handleVideoEnded}
                     onError={handleArtError}
                     style={style}
-                    controls={isExpanded}
+                    controls
                   />
                 )}
 
@@ -818,38 +744,9 @@ const PlayBar: React.FC = () => {
               </div>
             )}
 
-            {/* 悬浮球 hover 播放/暂停按钮 */}
-            {!isExpanded && currentVideo && (
-              <div
-                className="playbar-ball-toggle"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  ignoreTapRef.current = true;
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handlePlayPause();
-                }}
-                title={isPlaying ? "暂停" : "播放"}
-              >
-                {isPlaying ? <PauseOutlined /> : <CaretRightOutlined />}
-              </div>
-            )}
           </div>
 
-          {isExpanded && (
-            <Button
-              color="default"
-              variant="filled"
-              onClick={handleExpandClick}
-              title="收起"
-              shape="circle"
-            >
-              <FullscreenExitOutlined />
-            </Button>
-          )}
-
-          <div className="playbar-info" onClick={handleExpandClick}>
+          <div className="playbar-info">
             {currentVideo ? (
               <div className="playbar-text-info">
                 <div className="playbar-title" title={currentVideo.title}>
@@ -928,15 +825,6 @@ const PlayBar: React.FC = () => {
             </Button>
           )}
 
-          <Button
-            color={isPlaylistOpen ? "primary" : "default"}
-            variant="filled"
-            onClick={togglePlaylistOpen}
-            title="播放列表"
-            shape="circle"
-          >
-            <UnorderedListOutlined />
-          </Button>
         </div>
       </div>
     </>

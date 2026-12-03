@@ -97,14 +97,20 @@ export class DouyinProvider extends BaseWebviewProvider {
         break;
       }
       case "DY_SEARCH": {
-        const { keyword, offset } = (payload || {}) as {
+        const { keyword, offset, search_id } = (payload || {}) as {
           keyword?: string;
           offset?: number;
+          search_id?: string;
         };
         if (!keyword || !keyword.trim()) {
           throw new Error("搜索关键词不能为空");
         }
-        const data = await searchDouyinVideo(keyword.trim(), offset || 0);
+        const data = await searchDouyinVideo(
+          keyword.trim(),
+          offset || 0,
+          15,
+          search_id || "",
+        );
         webviewView.webview.postMessage({ payload: data, uuid });
         break;
       }

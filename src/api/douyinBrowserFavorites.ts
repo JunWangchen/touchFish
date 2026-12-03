@@ -75,6 +75,25 @@ export const findChrome = () => {
   return candidates.find(existsSync) || "";
 };
 
+const parseDouyinSearchBody = (raw: string): JsonObject | undefined => {
+  const chunked = raw
+    .split(/\r?\n/)
+    .filter((line) => !/^[0-9a-fA-F]+$/.test(line))
+    .join("");
+  for (const text of [raw, chunked]) {
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start < 0 || end <= start) continue;
+    try {
+      const payload = JSON.parse(text.slice(start, end + 1));
+      if (payload && typeof payload === "object") return payload;
+    } catch {
+      // 响应可能仍在流式写入，继续尝试下一种格式。
+    }
+  }
+  return undefined;
+};
+
 const parseCookie = (cookie: string) =>
   cookie
     .split(";")
@@ -118,12 +137,14 @@ export const startChrome = (
   executable: string,
   profileDir: string,
   headless = true,
+  extraArgs: string[] = [],
 ) =>
   new Promise<{ process: ChildProcess; debuggerUrl: string }>((resolveChrome, reject) => {
     const child = spawn(
       executable,
       [
         ...(headless ? ["--headless=new"] : []),
+        ...extraArgs,
         "--disable-gpu",
         "--disable-extensions",
         "--disable-background-networking",
@@ -398,6 +419,281 @@ export class DouyinBrowserFavorites {
       const profile = resolve(this.profileDir);
       const tempRoot = resolve(tmpdir());
       if (profile.startsWith(`${tempRoot}\\touchfish-douyin-`)) {
+        try {
+          rmSync(profile, { recursive: true, force: true });
+        } catch {
+          // Chrome 退出时偶尔仍占用缓存文件，系统临时目录会自行清理。
+        }
+      }
+      this.profileDir = "";
+    }
+  }
+}
+
+/**
+ * 抖音综合搜索在直连接口中会触发 verify_check 风控，
+ * 这里复用真实 Chrome 页面发起的搜索请求并拦截其响应。
+ */
+export class DouyinBrowserSearch {
+  private client?: CdpClient;
+  private chromeProcess?: ChildProcess;
+  private profileDir = "";
+  private sessionHash = "";
+  private starting?: Promise<void>;
+  private readonly responses = new Map<number, JsonObject>();
+  private readonly responseRequests = new Map<string, number>();
+  private readonly waiters = new Map<number, Set<(value: JsonObject) => void>>();
+  private idleTimer?: NodeJS.Timeout;
+
+  public async get(offset: number, keyword: string, cookie: string): Promise<JsonObject> {
+    if (!cookie.trim()) throw new Error("请先设置抖音 Cookie");
+    if (!keyword.trim()) throw new Error("搜索关键词不能为空");
+    const hash = createHash("sha256")
+      .update(cookie)
+      .update("\0")
+      .update(keyword)
+      .digest("hex");
+    if (this.sessionHash && this.sessionHash !== hash) this.shutdown();
+    await this.ensureStarted(keyword, cookie, hash);
+    this.refreshIdleTimer();
+
+    const cached = this.responses.get(offset) || this.findLater(offset);
+    if (cached) return cached;
+
+    const response = this.waitForResponse(offset, 25_000);
+    if (offset > 0) {
+      await new Promise((resolveWait) => setTimeout(resolveWait, 800));
+      const scrollExpression = `
+        window.scrollTo(0, Math.max(document.body.scrollHeight, document.documentElement.scrollHeight));
+        for (const element of document.querySelectorAll('*')) {
+          if (element.scrollHeight > element.clientHeight + 20) element.scrollTop = element.scrollHeight;
+        }
+      `;
+      await this.client?.send("Runtime.evaluate", { expression: scrollExpression });
+      const scrollTimer = setInterval(() => {
+        void this.client?.send("Runtime.evaluate", { expression: scrollExpression }).catch(() => undefined);
+      }, 1_200);
+      try {
+        return await response;
+      } finally {
+        clearInterval(scrollTimer);
+      }
+    }
+    return response;
+  }
+
+  public dispose() {
+    this.shutdown();
+  }
+
+  private async ensureStarted(keyword: string, cookie: string, hash: string) {
+    if (this.client && this.sessionHash === hash) return;
+    if (this.starting) return this.starting;
+    this.starting = this.start(keyword, cookie, hash).finally(() => {
+      this.starting = undefined;
+    });
+    return this.starting;
+  }
+
+  private async start(keyword: string, cookie: string, hash: string) {
+    const executable = findChrome();
+    if (!executable) throw new Error("未找到 Google Chrome，无法抓取抖音搜索结果");
+    this.profileDir = mkdtempSync(join(tmpdir(), "touchfish-douyin-search-"));
+    try {
+      const launched = await startChrome(executable, this.profileDir, false, [
+        "--window-position=-2400,-2400",
+        "--window-size=1440,900",
+        "--start-minimized",
+        "--disable-blink-features=AutomationControlled",
+      ]);
+      this.chromeProcess = launched.process;
+      const browserSocket = await waitForSocket(launched.debuggerUrl);
+      const browser = new CdpClient(browserSocket);
+      const { targetId } = await browser.send<{ targetId: string }>("Target.createTarget", {
+        url: "about:blank",
+      });
+      const { webSocketDebuggerUrl } = await this.waitForPageTarget(launched.debuggerUrl, targetId);
+      browser.close();
+      const pageSocket = await waitForSocket(webSocketDebuggerUrl);
+      this.client = new CdpClient(pageSocket);
+      this.sessionHash = hash;
+      this.attachNetworkListeners();
+      await this.client.send("Network.enable");
+      await this.client.send("Fetch.enable", {
+        patterns: [
+          {
+            urlPattern: "*://www.douyin.com/aweme/v1/web/general/search/*",
+            requestStage: "Response",
+          },
+        ],
+      });
+      await this.client.send("Runtime.enable");
+      await this.client.send("Page.enable");
+      await this.client.send("Network.setCookies", { cookies: parseCookie(cookie) });
+      await this.client.send("Page.navigate", {
+        url: `https://www.douyin.com/search/${encodeURIComponent(keyword)}?aid=f594bbd9-a0e2-4651-9319-ebe3cb6298c1&type=general`,
+      });
+    } catch (error) {
+      this.shutdown();
+      throw error;
+    }
+  }
+
+  private async waitForPageTarget(debuggerUrl: string, targetId: string) {
+    const endpoint = new URL(debuggerUrl);
+    const listUrl = `http://${endpoint.host}/json/list`;
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      const targets = await getJson<any[]>(listUrl);
+      const target = targets.find((item) => item.id === targetId);
+      if (target?.webSocketDebuggerUrl) return target;
+      await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+    }
+    throw new Error("无法连接抖音搜索页面的 Chrome 调试会话");
+  }
+
+  private attachNetworkListeners() {
+    this.client?.on("Fetch.requestPaused", (event) => {
+      void this.capturePausedResponse(event);
+    });
+    this.client?.on("Network.responseReceived", ({ requestId, response, type }) => {
+      if (type !== "XHR" && type !== "Fetch") return;
+      try {
+        const url = new URL(response.url);
+        if (!url.pathname.includes("/aweme/v1/web/general/search/")) return;
+        if (response.status !== 200) return;
+        this.responseRequests.set(requestId, Number(url.searchParams.get("offset") || 0));
+      } catch {
+        return;
+      }
+    });
+    this.client?.on("Network.loadingFinished", ({ requestId }) => {
+      const offset = this.responseRequests.get(requestId);
+      if (offset === undefined) return;
+      this.responseRequests.delete(requestId);
+      void this.captureResponse(requestId, offset);
+    });
+  }
+
+  private async capturePausedResponse(event: any) {
+    const { requestId, request, responseStatusCode } = event;
+    let captured: { offset: number; payload: JsonObject } | undefined;
+    try {
+      if (request?.method === "GET" && responseStatusCode === 200) {
+        const url = new URL(request.url);
+        const offset = Number(url.searchParams.get("offset") || 0);
+        const result = await this.client?.send<{ body: string; base64Encoded: boolean }>(
+          "Fetch.getResponseBody",
+          { requestId },
+        );
+        if (result) {
+          const body = result.base64Encoded
+            ? Buffer.from(result.body, "base64").toString("utf8")
+            : result.body;
+          const payload = parseDouyinSearchBody(body);
+          if (payload && (Array.isArray(payload.data) || Array.isArray(payload.aweme_list))) {
+            captured = { offset, payload };
+          }
+        }
+      }
+    } catch {
+      // 继续页面请求，Network 监听仍可作为备用抓取路径。
+    } finally {
+      try {
+        await this.client?.send("Fetch.continueResponse", { requestId });
+      } catch {
+        await this.client?.send("Fetch.continueRequest", { requestId }).catch(() => undefined);
+      }
+    }
+    if (captured) this.deliver(captured.offset, captured.payload);
+  }
+
+  private async captureResponse(requestId: string, offset: number) {
+    try {
+      const result = await this.client?.send<{ body: string; base64Encoded: boolean }>(
+        "Network.getResponseBody",
+        { requestId },
+      );
+      if (!result) return;
+      const body = result.base64Encoded
+        ? Buffer.from(result.body, "base64").toString("utf8")
+        : result.body;
+      const payload = parseDouyinSearchBody(body);
+      if (!payload || (!Array.isArray(payload.data) && !Array.isArray(payload.aweme_list))) return;
+      this.deliver(offset, payload);
+    } catch {
+      // 页面可能被重载，调用方的超时会给出明确错误。
+    }
+  }
+
+  private deliver(offset: number, payload: JsonObject) {
+    this.responses.set(offset, payload);
+    for (const requested of [...this.waiters.keys()]) {
+      if (this.matches(requested, offset, payload)) {
+        const listeners = this.waiters.get(requested);
+        this.waiters.delete(requested);
+        for (const resolveWaiter of listeners || []) resolveWaiter(payload);
+      }
+    }
+  }
+
+  private matches(requested: number, offset: number, payload: JsonObject) {
+    const list = Array.isArray(payload?.data) ? payload.data : payload?.aweme_list;
+    if (!Array.isArray(list) || list.length === 0) return false;
+    if (requested === 0) return true;
+    if (requested === offset) return true;
+    const cursor = Number(payload?.cursor ?? offset);
+    return offset > requested || cursor > requested;
+  }
+
+  private findLater(offset: number) {
+    if (offset <= 0) return undefined;
+    const entries = [...this.responses.entries()]
+      .filter(([responseOffset, payload]) => this.matches(offset, responseOffset, payload))
+      .sort(([left], [right]) => left - right);
+    return entries[0]?.[1];
+  }
+
+  private waitForResponse(offset: number, timeoutMs: number) {
+    const cached = this.responses.get(offset) || this.findLater(offset);
+    if (cached) return Promise.resolve(cached);
+    return new Promise<JsonObject>((resolveResponse, reject) => {
+      const listeners = this.waiters.get(offset) || new Set();
+      const timer = setTimeout(() => {
+        listeners.delete(onResponse);
+        reject(new Error("等待抖音搜索结果超时，请更新 Cookie 后重试"));
+      }, timeoutMs);
+      const onResponse = (value: JsonObject) => {
+        clearTimeout(timer);
+        resolveResponse(value);
+      };
+      listeners.add(onResponse);
+      this.waiters.set(offset, listeners);
+    });
+  }
+
+  private refreshIdleTimer() {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => this.shutdown(), 90_000);
+  }
+
+  private shutdown() {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = undefined;
+    this.client?.close();
+    this.client = undefined;
+    this.chromeProcess?.kill();
+    this.chromeProcess = undefined;
+    this.sessionHash = "";
+    this.responses.clear();
+    this.responseRequests.clear();
+    for (const listeners of this.waiters.values()) {
+      for (const resolveWaiter of listeners) resolveWaiter({ status_code: -1, aweme_list: [], data: [] });
+    }
+    this.waiters.clear();
+    if (this.profileDir) {
+      const profile = resolve(this.profileDir);
+      const tempRoot = resolve(tmpdir());
+      if (profile.startsWith(`${tempRoot}/touchfish-douyin-search-`) || profile.startsWith(`${tempRoot}\\touchfish-douyin-search-`)) {
         try {
           rmSync(profile, { recursive: true, force: true });
         } catch {

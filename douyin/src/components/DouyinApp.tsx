@@ -106,6 +106,8 @@ export default function DouyinApp() {
   const searchKeywordRef = useRef(savedStateRef.current.searchKeyword || "");
   // 搜索请求序号：用于丢弃过期响应（快速换词、切 Tab）
   const searchSeqRef = useRef(0);
+  // 搜索翻页 ID：抖音综合搜索翻页时需要带回
+  const searchIdRef = useRef("");
   const recommendRefreshIndexRef = useRef(1);
   const recommendViewCountRef = useRef(0);
   const liveMaxTimeRef = useRef(0);
@@ -328,7 +330,8 @@ export default function DouyinApp() {
     setLoading(true);
     try {
       const offset = isRefresh ? 0 : maxCursor;
-      const res = await request("DY_SEARCH", { keyword, offset });
+      const searchId = isRefresh ? "" : searchIdRef.current;
+      const res = await request("DY_SEARCH", { keyword, offset, search_id: searchId });
       // 关键词已变化或已有更新的请求，丢弃本次结果
       if (
         seq !== searchSeqRef.current ||
@@ -345,12 +348,18 @@ export default function DouyinApp() {
             ? nextCursor
             : offset + items.length,
         );
-        setHasMore(Boolean(res.has_more) && items.length > 0);
+        searchIdRef.current = res.search_id || searchId;
+        const apiHasMore = res.has_more === 1 || res.has_more === true;
+        setHasMore((apiHasMore || items.length >= 15) && items.length > 0);
         if (isRefresh && items.length === 0) {
-          messageApi.info("没有找到相关视频");
+          messageApi.info(res?.status_msg || "没有找到相关视频");
         }
       } else {
-        messageApi.error(res?.status_msg || "搜索失败，请检查 Cookie 是否有效");
+        const code = res?.status_code;
+        const detail = res?.status_msg
+          ? `${res.status_msg}（${code}）`
+          : `搜索失败（${code ?? "未知错误"}），请检查 Cookie 是否有效`;
+        messageApi.error(detail);
         if (isRefresh) setList([]);
         setHasMore(false);
       }
@@ -372,6 +381,7 @@ export default function DouyinApp() {
       return;
     }
     searchKeywordRef.current = keyword;
+    searchIdRef.current = "";
     setSearchKeyword(keyword);
     setList([]);
     setMaxCursor(0);
@@ -732,6 +742,7 @@ export default function DouyinApp() {
             setMaxCursor(0);
             setHasMore(true);
             searchSeqRef.current += 1;
+            searchIdRef.current = "";
             lastAutoPrefetchRef.current = "";
             liveMaxTimeRef.current = 0;
             setLiveHasMore(true);
@@ -983,6 +994,7 @@ export default function DouyinApp() {
                   <FavoriteGridCard
                     key={`${item.aweme_id || item.id}-${index}`}
                     aweme={item}
+                    liked
                     onClick={() => setOverlayVideo(item)}
                   />
                 ))}

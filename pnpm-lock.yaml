@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      abogus:
+        specifier: 2.1.1
+        version: 2.1.1
       axios:
         specifier: 1.10.0
         version: 1.10.0
@@ -1692,6 +1695,10 @@ packages:
   JSONStream@1.3.5:
     resolution: {integrity: sha512-E+iruNOY8VV9s4JEbe1aNEm6MiszPRr/UfcHMz0TQh1BXSxHK+ASV1R6W4HpjBhSeS+54PIsAMCBmwD06LLsqQ==}
     hasBin: true
+
+  abogus@2.1.1:
+    resolution: {integrity: sha512-3wJxqPxt0vSNZDgcWQU8T3GZUwcWsUuLXnSImKc2UzO/LipHKmx4xsbTcJeS8j+7TzPwt0HKhgR94GbIsCTt5A==}
+    engines: {node: '>=18.14.1'}
 
   acorn-import-phases@1.0.4:
     resolution: {integrity: sha512-wKmbr/DDiIXzEOiWrTTUcDm24kQ2vGfZQvM2fwg2vXqR5uW6aapr7ObPtj1th32b9u90/Pf4AItvdTh42fBmVQ==}
@@ -5074,6 +5081,8 @@ snapshots:
     dependencies:
       jsonparse: 1.3.1
       through: 2.3.8
+
+  abogus@2.1.1: {}
 
   acorn-import-phases@1.0.4(acorn@8.15.0):
     dependencies:

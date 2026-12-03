@@ -33,6 +33,8 @@ interface PlayerState {
   removeFromPlaylist: (id: number) => void;
   clearPlaylist: () => void;
   togglePlaylistOpen: () => void;
+  setPlaylistOpen: (open: boolean) => void;
+  closePlayer: () => void;
   toggleExpand: () => void;
   toggleDanmakuOpen: () => void;
   playNext: () => void;
@@ -63,54 +65,29 @@ export const usePlayerStore = create<PlayerState>()(
 
       addToPlaylist: (video) =>
         set((state) => {
-          // 避免重复添加
+          // 避免重复添加，只入队不自动播放
           const isExist = state.playlist.some((v) => v.id === video.id);
-
-          const newPlaylist = isExist
-            ? state.playlist
-            : [...state.playlist, video];
-
-          // 如果当前没有播放视频，则自动播放
-          if (!state.currentVideo) {
-            return {
-              playlist: newPlaylist,
-              currentVideo: video,
-              isPlaying: true,
-              // videoUrl: null, // Keep old videoUrl
-            };
-          }
-
           if (isExist) {
-            return state;
+            return { isPlaylistOpen: true };
           }
-
-          return { playlist: newPlaylist };
+          return {
+            playlist: [...state.playlist, video],
+            isPlaylistOpen: true,
+          };
         }),
 
       addListToPlaylist: (list) =>
         set((state) => {
-          // 过滤掉已经在播放列表中的视频
+          // 过滤掉已经在播放列表中的视频，只入队不自动播放
           const newVideos = list.filter(
             (video) => !state.playlist.some((v) => v.id === video.id),
           );
-
-          if (newVideos.length === 0) {
-            return state;
-          }
-
-          const newPlaylist = [...state.playlist, ...newVideos];
-
-          // 如果当前没有播放视频，则自动播放列表中的第一个（即新添加的第一个）
-          if (!state.currentVideo && newVideos.length > 0) {
-            return {
-              playlist: newPlaylist,
-              currentVideo: newVideos[0],
-              isPlaying: true,
-              // videoUrl: null,
-            };
-          }
-
-          return { playlist: newPlaylist };
+          return {
+            playlist: newVideos.length
+              ? [...state.playlist, ...newVideos]
+              : state.playlist,
+            isPlaylistOpen: true,
+          };
         }),
 
       removeFromPlaylist: (id) =>
@@ -124,6 +101,7 @@ export const usePlayerStore = create<PlayerState>()(
               currentVideo: null,
               isPlaying: false,
               isExpanded: false,
+              isPlaylistOpen: false,
               videoUrl: null,
             };
           }
@@ -151,12 +129,25 @@ export const usePlayerStore = create<PlayerState>()(
           currentVideo: null,
           isPlaying: false,
           isExpanded: false,
+          isPlaylistOpen: false,
+          videoUrl: null,
         }),
 
       togglePlaylistOpen: () =>
         set((state) => ({
           isPlaylistOpen: !state.isPlaylistOpen,
         })),
+
+      setPlaylistOpen: (open) => set({ isPlaylistOpen: open }),
+
+      closePlayer: () =>
+        set({
+          currentVideo: null,
+          isPlaying: false,
+          videoUrl: null,
+          isPlaylistOpen: false,
+          isExpanded: false,
+        }),
 
       toggleExpand: () =>
         set((state) => ({
@@ -257,9 +248,13 @@ export const usePlayerStore = create<PlayerState>()(
         // persist only these fields, NOT isPlaying or videoUrl
         playlist: state.playlist,
         currentVideo: state.currentVideo,
-        isPlaylistOpen: state.isPlaylistOpen,
-        isExpanded: state.isExpanded,
         isDanmakuOpen: state.isDanmakuOpen,
+      }),
+      merge: (persisted, current) => ({
+        ...current,
+        ...(persisted as Partial<PlayerState>),
+        isPlaylistOpen: false,
+        isExpanded: false,
       }),
     },
   ),

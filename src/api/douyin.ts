@@ -1,9 +1,13 @@
 import axios from "axios";
+import { abogus } from "abogus";
 import { getOrSetCookie, buildCommonHeaders } from "../utils/apiUtils";
 import { signDouyinUrl } from "../utils/signature";
 import { showError } from "../utils/errorMessage";
+import { DouyinBrowserSearch } from "./douyinBrowserFavorites";
 
 axios.defaults.timeout = 10000;
+
+const browserSearch = new DouyinBrowserSearch();
 
 export const DOUYIN_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36";
@@ -56,13 +60,28 @@ const hasSdkH264Hls = (stream: any) => {
 const signedGet = async (
   url: string,
   extraHeaders: Record<string, string> = {},
+  skipSign = false,
 ) => {
-  const signedUrl = signDouyinUrl(url, DOUYIN_UA);
+  const signedUrl = skipSign ? url : signDouyinUrl(url, DOUYIN_UA);
   const headers = await getDouyinHeaders({
     "User-Agent": DOUYIN_UA,
     ...extraHeaders,
   });
   return axios.get(signedUrl, { headers });
+};
+
+const generateDouyinWebId = () =>
+  Array.from({ length: 19 }, () => Math.floor(Math.random() * 10)).join("");
+
+const getDouyinMsToken = (cookie?: string) => {
+  const matched = cookie?.match(/(?:^|;\s*)msToken=([^;]+)/i)?.[1]?.trim();
+  if (matched) return matched;
+  const chars =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+  return Array.from(
+    { length: 120 },
+    () => chars[Math.floor(Math.random() * chars.length)],
+  ).join("");
 };
 
 const liveRoomToAweme = (room: any) => ({
@@ -637,47 +656,76 @@ export const getDouyinUserProfile = async (secUserId: string) => {
 export const searchDouyinVideo = async (
   keyword: string,
   offset: number = 0,
-  count: number = 12,
+  count: number = 15,
+  searchId: string = "",
 ) => {
   try {
+    const cookie = await getOrSetDouyinCookie();
+    if (!cookie) throw new Error("请先设置抖音 Cookie");
     const params = new URLSearchParams({
       device_platform: "webapp",
       aid: "6383",
       channel: "channel_pc_web",
       search_channel: "aweme_general",
+      enable_history: "1",
       keyword,
-      search_source: "normal_search",
+      search_source: "tab_search",
       query_correct_type: "1",
       is_filter_search: "0",
-      from_group_id: "",
+      from_group_id: "7378810571505847586",
       offset: String(offset),
       count: String(count),
       need_filter_settings: "1",
-      list_type: "single",
-      search_id: "",
-      is_pull_refresh: "0",
-      hot_search: "0",
+      list_type: "multi",
+      search_id: searchId,
+      update_version_code: "170400",
       pc_client_type: "1",
-      version_code: "170400",
-      version_name: "17.4.0",
+      version_code: "190600",
+      version_name: "19.6.0",
       cookie_enabled: "true",
+      screen_width: "1920",
+      screen_height: "1080",
       browser_language: "zh-CN",
       browser_platform: "Win32",
       browser_name: "Chrome",
       browser_version: "150.0.0.0",
       browser_online: "true",
       engine_name: "Blink",
-      engine_version: "150.0.0.0",
+      engine_version: "109.0",
       os_name: "Windows",
       os_version: "10",
       platform: "PC",
+      effective_type: "4g",
+      round_trip_time: "50",
+      webid: generateDouyinWebId(),
+      msToken: getDouyinMsToken(cookie),
     });
 
+    params.set(
+      "a_bogus",
+      abogus(params.toString(), "", {
+        env: { userAgent: DOUYIN_UA, platform: "Win32" },
+      }),
+    );
+
     const apiPath = `https://www.douyin.com/aweme/v1/web/general/search/single/?${params.toString()}`;
-    const response = await signedGet(apiPath, {
-      Referer: `https://www.douyin.com/search/${encodeURIComponent(keyword)}`,
-    });
-    const body = response.data || {};
+    const response = await signedGet(
+      apiPath,
+      {
+        Referer: `https://www.douyin.com/search/${encodeURIComponent(keyword)}?aid=f594bbd9-a0e2-4651-9319-ebe3cb6298c1&type=general`,
+        "x-tt-argus": "1",
+      },
+      true,
+    );
+    let body = response.data || {};
+    const resultCount = (res: any) =>
+      (Array.isArray(res?.data) ? res.data.length : 0) +
+      (Array.isArray(res?.aweme_list) ? res.aweme_list.length : 0);
+
+    // 直连接口返回空列表时通常是 verify_check 风控，改用真实浏览器页面抓取搜索响应
+    if (body.status_code === 0 && resultCount(body) === 0) {
+      body = await browserSearch.get(offset, keyword, cookie);
+    }
 
     if (body.status_code !== 0) {
       const needLogin = body.status_code === 2483;
@@ -701,16 +749,18 @@ export const searchDouyinVideo = async (
         : [];
     const awemeList = sourceList
       .map((item: any) => item?.aweme_info || item)
-      .filter(
-        (item: any) =>
-          item?.aweme_id && item?.video && isPlayableDouyinFeedItem(item),
-      );
+      .filter((item: any) => item?.aweme_id);
 
     return {
       status_code: 0,
+      status_msg:
+        awemeList.length === 0
+          ? `接口返回 ${resultCount(body)} 条数据，未解析出视频`
+          : undefined,
       aweme_list: awemeList,
       cursor: body.cursor ?? offset + count,
       has_more: body.has_more ? 1 : 0,
+      search_id: body.search_id || searchId,
     };
   } catch (error: any) {
     showError(`搜索抖音视频失败: ${error.message}`);

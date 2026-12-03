@@ -28,6 +28,7 @@ import {
   LogoutOutlined,
   UserOutlined,
   AppstoreOutlined,
+  UnorderedListOutlined,
 } from "@ant-design/icons";
 import InfiniteScroll from "react-infinite-scroll-component";
 import dayjs from "dayjs";
@@ -97,6 +98,7 @@ function App() {
   } = useBilibiliAction();
 
   //   const { addListToPlaylist } = usePlayerStore();
+  const isPlaylistOpen = usePlayerStore((state) => state.isPlaylistOpen);
 
   // 收藏夹 Tab 逻辑 Hook
   const {
@@ -184,8 +186,31 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && usePlayerStore.getState().isPlaylistOpen) {
+        usePlayerStore.getState().closePlayer();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   return (
-    <div className="bilibili-app">
+    <div className={`bilibili-app ${isPlaylistOpen ? "playlist-open" : ""}`}>
+      {isPlaylistOpen && (
+        <div
+          className="bilibili-playlist-backdrop"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1080,
+            background: "rgba(0, 0, 0, 0.65)",
+            cursor: "pointer",
+          }}
+          onClick={() => usePlayerStore.getState().closePlayer()}
+        />
+      )}
       {/* 顶部导航栏 */}
       <div className="bilibili-header">
         <div className="bilibili-header-left">
@@ -343,6 +368,16 @@ function App() {
             onClick={() => setSearchDrawerOpen(true)}
             icon={<SearchOutlined style={{ color: "#faad14" }} />}
             tooltip={{ title: "搜索", placement: "left" }}
+          />
+          {/* 播放列表按钮 */}
+          <FloatButton
+            type={isPlaylistOpen ? "primary" : "default"}
+            onClick={() => {
+              const state = usePlayerStore.getState();
+              state.setPlaylistOpen(!state.isPlaylistOpen);
+            }}
+            icon={<UnorderedListOutlined style={{ color: "#00a1d6" }} />}
+            tooltip={{ title: "播放列表", placement: "left" }}
           />
           {/* 播放待看列表前10条 */}
           {activeKey === "watchlater" && list.length > 0 && (
