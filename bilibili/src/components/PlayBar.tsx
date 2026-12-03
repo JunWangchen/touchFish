@@ -41,7 +41,6 @@ const PlayBar: React.FC = () => {
     removeFromPlaylist,
     clearPlaylist,
     playNext,
-    replacePlaylistAndPlay,
   } = usePlayerStore();
 
   const [isPagesOpen, setIsPagesOpen] = React.useState(false);
@@ -65,19 +64,12 @@ const PlayBar: React.FC = () => {
     [currentVideo],
   );
 
-  // 从合集面板选择某一集：整季入队并从该集开始播放
+  // 从合集面板选择某一集：只播放选中的这一集，不改变播放列表
   const handlePlaySeasonEpisode = (index: number) => {
-    if (seasonEpisodes.length === 0) return;
+    const episode = seasonEpisodes[index];
+    if (!episode) return;
     const season = currentVideo?.ugc_season;
-    const list = seasonEpisodes.map((video) => ({
-      ...video,
-      ugc_season: season || undefined,
-    }));
-    const target = Math.max(0, Math.min(index, list.length - 1));
-    replacePlaylistAndPlay(list);
-    if (target > 0) {
-      setCurrentVideo(list[target]);
-    }
+    setCurrentVideo({ ...episode, ugc_season: season || undefined });
     setIsSeasonOpen(false);
   };
 
