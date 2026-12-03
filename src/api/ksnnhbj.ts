@@ -40,6 +40,8 @@ export interface KsnPlaySource {
   url: string;
   resolution: number;
   resolutionName: string;
+  /** 站点标记该清晰度需要登录；播放地址本身带鉴权，可直接使用 */
+  needLogin: boolean;
 }
 
 export const KSN_CATEGORIES: KsnCategory[] = [
@@ -222,6 +224,7 @@ export async function getKsnPlaySources(
       url: item.url,
       resolution: item.resolution,
       resolutionName: item.resolutionName,
+      needLogin: !!item.needLogin,
     }));
   sources.sort((a, b) => {
     const aFree = a.resolution <= 480 ? 1 : 0;

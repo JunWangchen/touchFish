@@ -34,7 +34,14 @@ export class TencentProvider implements WebviewViewProvider {
   constructor(
     private readonly _context: ExtensionContext,
     private readonly _background: BackgroundController,
-  ) {}
+  ) {
+    this._background.onProgress = (progress) => {
+      void this._webviewView?.webview.postMessage({
+        command: "BG_PROGRESS",
+        payload: progress,
+      });
+    };
+  }
 
   public resolveWebviewView(webviewView: WebviewView) {
     this._webviewView = webviewView;
@@ -104,8 +111,14 @@ export class TencentProvider implements WebviewViewProvider {
           }
           const paths = patch.resolvePaths(env.appRoot ?? "");
           const willPatch = !paths || !patch.isPatched(paths);
-          await this._background.play(url, title);
+          const startAt = Number(payload.startAt) || 0;
+          await this._background.play(url, title, startAt);
           this._reply(webviewView, uuid, { ok: 1, reload: willPatch });
+          return;
+        }
+        case "BG_SEEK": {
+          this._background.seek(Number(payload.seconds) || 0);
+          this._reply(webviewView, uuid, { ok: 1 });
           return;
         }
         case "BG_TOGGLE": {

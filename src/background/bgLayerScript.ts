@@ -2,8 +2,10 @@
  * @Description: 生成注入到 workbench 里的「视频背景层」代码。
  *
  * 该段代码运行在渲染进程（可以操作 DOM），通过 WebSocket 与扩展宿主通信：
- *   ← { url, title, opacity, playing, visible }
+ *   ← { type: 'state', payload: { url, title, opacity, playing, visible } }
+ *   ← { type: 'seek', payload: { seconds } }
  *   → { type: 'event', name: 'playing' | 'paused' | 'error', message }
+ *   → { type: 'progress', payload: { current, duration } }
  *   → { type: 'inspectResult', payload } 用于诊断背景层是否真的挂上了
  *
  * 注意：CSP 的 media-src 必须在注入时一并放宽，见 workbenchPatch.patchCsp。
@@ -141,6 +143,8 @@ const RUNTIME = `
   var video = null;
   var veil = null;
   var eventsWired = false;
+  var pendingSeek = 0;
+  var lastProgressAt = 0;
 
   function install() {
     if (!document.documentElement || !document.body) { return false; }
@@ -188,6 +192,31 @@ const RUNTIME = `
   function report(name, message) {
     send({ type: "event", name: name, message: message || "" });
   }
+  function reportProgress(force) {
+    if (!video) return;
+    var now = Date.now();
+    if (!force && now - lastProgressAt < 500) return;
+    lastProgressAt = now;
+    var duration = video.duration;
+    send({
+      type: "progress",
+      payload: {
+        current: Number.isFinite(video.currentTime) ? video.currentTime : 0,
+        duration: Number.isFinite(duration) && duration > 0 ? duration : 0
+      }
+    });
+  }
+  function applySeek(seconds) {
+    var target = Number(seconds);
+    if (!Number.isFinite(target) || target < 0) return;
+    pendingSeek = target;
+    if (!video || video.readyState < 1) return;
+    var duration = video.duration;
+    var max = Number.isFinite(duration) && duration > 0 ? duration : target;
+    try { video.currentTime = Math.min(target, max); } catch (e) { return; }
+    pendingSeek = 0;
+    reportProgress(true);
+  }
   function wireVideoEvents() {
     video.addEventListener("ended", function () {
       if (state.visible && state.playing) {
@@ -195,15 +224,24 @@ const RUNTIME = `
         video.play().catch(function () {});
       }
     });
-    video.addEventListener("playing", function () { report("playing"); });
+    video.addEventListener("playing", function () { report("playing"); reportProgress(true); });
     video.addEventListener("pause", function () { report("paused"); });
     video.addEventListener("error", function () {
       report("error", (video.error && video.error.message) || "video element error");
     });
+    video.addEventListener("loadedmetadata", function () {
+      if (pendingSeek > 0) { applySeek(pendingSeek); }
+      else { reportProgress(true); }
+    });
+    video.addEventListener("durationchange", function () { reportProgress(true); });
+    video.addEventListener("timeupdate", function () { reportProgress(false); });
+    video.addEventListener("seeked", function () { reportProgress(true); });
   }
 
   function setSource(url) {
     curUrl = url;
+    pendingSeek = 0;
+    lastProgressAt = 0;
     if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
     video.pause();
     video.removeAttribute("src");
@@ -316,6 +354,7 @@ const RUNTIME = `
         var msg = JSON.parse(evt.data);
         if (!msg) { return; }
         if (msg.type === "state") { apply(msg.payload || {}); }
+        else if (msg.type === "seek") { applySeek((msg.payload || {}).seconds); }
         else if (msg.type === "inspect") { send({ type: "inspectResult", payload: inspect() }); }
       } catch (e) {}
     };
@@ -348,6 +387,7 @@ const RUNTIME = `
   window.__TF_BG__ = {
     apply: apply,
     inspect: inspect,
+    seek: applySeek,
     get state() { return state; },
     setPort: function (p) { PORT = p; }
   };

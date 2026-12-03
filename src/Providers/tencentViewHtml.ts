@@ -90,6 +90,20 @@ export function getTencentViewHtml(
     }
     .foot label { display: flex; align-items: center; gap: 3px; font-size: 10px; white-space: nowrap; }
     .foot input[type="range"] { width: 48px; accent-color: var(--vscode-focusBorder, #007fd4); }
+    .foot select {
+      font-size: 10px; padding: 1px 3px; max-width: 76px; border-radius: 4px;
+      border: 1px solid var(--vscode-panel-border, rgba(128,128,128,.35));
+      background: var(--vscode-input-background, rgba(255,255,255,.08)); color: inherit;
+    }
+    .playbar {
+      display: flex; align-items: center; gap: 6px; padding: 5px 8px;
+      border-top: 1px solid var(--vscode-panel-border, rgba(128,128,128,.3));
+    }
+    .playbar input[type="range"] { flex: 1; min-width: 0; accent-color: var(--vscode-focusBorder, #007fd4); }
+    .playbar .time {
+      font-size: 10px; white-space: nowrap; font-variant-numeric: tabular-nums;
+      color: var(--vscode-descriptionForeground, #bbb);
+    }
     button {
       padding: 2px 7px; font-size: 10px; cursor: pointer; border-radius: 4px;
       border: 1px solid var(--vscode-panel-border, rgba(128,128,128,.35));
@@ -118,9 +132,14 @@ export function getTencentViewHtml(
     </div>
     <div class="list" id="list"></div>
     <div class="eps" id="eps" hidden></div>
+    <div class="playbar">
+      <input id="bgSeek" type="range" min="0" max="1000" step="1" value="0" disabled />
+      <span class="time" id="timeLabel">0:00 / 0:00</span>
+    </div>
     <div class="foot">
       <button id="bgToggleBtn" type="button">暂停/继续</button>
       <button id="nextBtn" type="button">下一集</button>
+      <label>画质 <select id="qualitySel"></select></label>
       <button id="hideBtn" type="button">隐藏背景</button>
       <label>透明 <input id="bgOpacity" type="range" min="10" max="100" /></label>
       <button id="restoreBtn" type="button">还原编辑器</button>
@@ -141,7 +160,11 @@ export function getTencentViewHtml(
     const state = {
       category: categories.length ? categories[0].id : 2,
       page: 1, vod: null, episodes: [], index: -1, keyword: '',
-      currentUrl: '', currentTitle: '', bgPlaying: true
+      currentUrl: '', currentTitle: '', bgPlaying: true,
+      sources: [], sortedSources: [],
+      quality: Number(localStorage.getItem('ksn.quality') || '0'),
+      progress: { current: 0, duration: 0 },
+      seeking: false, seekTimer: null
     };
 
     function toast(text) {
@@ -172,7 +195,45 @@ export function getTencentViewHtml(
       if (msg.command === 'TOGGLE_PLAY') toggleBackground();
       else if (msg.command === 'NEXT_EPISODE') nextEpisode();
       else if (msg.command === 'REFRESH') location.reload();
+      else if (msg.command === 'BG_PROGRESS') updateProgress(msg.payload || {});
     });
+
+    function formatTime(sec) {
+      var s = Math.max(0, Math.floor(Number(sec) || 0));
+      return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    }
+    function updateProgress(payload) {
+      var duration = Number(payload.duration) || 0;
+      var current = Number(payload.current) || 0;
+      state.progress.duration = duration;
+      if (state.seeking) { return; }
+      state.progress.current = current;
+      var seekEl = document.getElementById('bgSeek');
+      seekEl.disabled = duration <= 0;
+      if (duration > 0) {
+        seekEl.max = String(Math.round(duration));
+        seekEl.value = String(Math.min(current, duration));
+      }
+      document.getElementById('timeLabel').textContent =
+        formatTime(current) + ' / ' + formatTime(duration);
+    }
+    function seekTo(value, final) {
+      var duration = state.progress.duration;
+      if (duration <= 0) { return; }
+      var target = Math.min(Math.max(0, Number(value) || 0), duration);
+      state.progress.current = target;
+      document.getElementById('timeLabel').textContent =
+        formatTime(target) + ' / ' + formatTime(duration);
+      clearTimeout(state.seekTimer);
+      if (final) {
+        state.seeking = false;
+        void request('BG_SEEK', { seconds: target });
+      } else {
+        state.seekTimer = setTimeout(function () {
+          void request('BG_SEEK', { seconds: target });
+        }, 180);
+      }
+    }
 
     function renderCats() {
       catsEl.innerHTML = categories.map(function (c) {
@@ -239,20 +300,55 @@ export function getTencentViewHtml(
       else { toast('该剧暂无可播放剧集'); }
     }
 
+    function renderQuality() {
+      const sel = document.getElementById('qualitySel');
+      state.sortedSources = (state.sources || []).slice().sort(function (a, b) {
+        return b.resolution - a.resolution;
+      });
+      if (!state.sortedSources.length) {
+        sel.innerHTML = '<option value="">无可用画质</option>';
+        return;
+      }
+      sel.innerHTML = state.sortedSources.map(function (source, i) {
+        const label = (source.resolutionName || source.resolution + 'P') +
+          (source.needLogin ? ' (需登录)' : '');
+        return '<option value="' + i + '">' + esc(label) + '</option>';
+      }).join('');
+      const saved = state.sortedSources.findIndex(function (source) {
+        return source.resolution === state.quality;
+      });
+      sel.value = String(saved >= 0 ? saved : 0);
+    }
+
+    async function playSource(source, startAt) {
+      if (!source || !source.url) { toast('播放地址获取失败'); return false; }
+      state.currentUrl = source.url;
+      state.currentTitle = state.vod.name + ' · 第' + state.episodes[state.index].name + '集';
+      const bg = await request('BG_PLAY', {
+        url: source.url, title: state.currentTitle, startAt: startAt || 0
+      });
+      if (!bg.ok) { toast(bg.msg || '背景投放失败'); return false; }
+      state.bgPlaying = true;
+      updateProgress({ current: startAt || 0, duration: 0 });
+      toast(bg.reload ? '已注入背景，重载窗口后生效' : '已投放到编辑器背景');
+      return true;
+    }
+
     async function selectEpisode(index) {
       if (!state.vod || index < 0 || index >= state.episodes.length) { return; }
       state.index = index;
       const ep = state.episodes[index];
       epsEl.querySelectorAll('.ep').forEach(function (el, i) { el.classList.toggle('active', i === index); });
       const res = await request('KSN_PLAY', { id: state.vod.id, nid: ep.nid });
-      if (!res.ok || !res.url) { toast(res.msg || '播放地址获取失败'); return; }
+      if (!res.ok) { toast(res.msg || '播放地址获取失败'); return; }
+      state.sources = res.sources || (res.url ? [{
+        url: res.url, resolution: 0, resolutionName: '默认', needLogin: false
+      }] : []);
+      if (!state.sources.length) { toast('播放地址获取失败'); return; }
       localStorage.setItem('ksn.nid', String(ep.nid));
-      state.currentUrl = res.url;
-      state.currentTitle = state.vod.name + ' · 第' + ep.name + '集';
-      const bg = await request('BG_PLAY', { url: state.currentUrl, title: state.currentTitle });
-      if (!bg.ok) { toast(bg.msg || '背景投放失败'); return; }
-      state.bgPlaying = true;
-      toast(bg.reload ? '已注入背景，重载窗口后生效' : '已投放到编辑器背景');
+      renderQuality();
+      const selected = Number(document.getElementById('qualitySel').value) || 0;
+      await playSource(state.sortedSources[selected] || state.sortedSources[0], 0);
     }
 
     function nextEpisode() {
@@ -267,6 +363,21 @@ export function getTencentViewHtml(
 
     document.getElementById('bgToggleBtn').addEventListener('click', function () { void toggleBackground(); });
     document.getElementById('nextBtn').addEventListener('click', nextEpisode);
+    document.getElementById('qualitySel').addEventListener('change', async function (e) {
+      const source = state.sortedSources[Number(e.target.value)];
+      if (!source) { return; }
+      state.quality = source.resolution;
+      localStorage.setItem('ksn.quality', String(source.resolution));
+      await playSource(source, state.progress.current);
+    });
+    const seekEl = document.getElementById('bgSeek');
+    seekEl.addEventListener('input', function (e) {
+      state.seeking = true;
+      seekTo(e.target.value, false);
+    });
+    seekEl.addEventListener('change', function (e) {
+      seekTo(e.target.value, true);
+    });
     document.getElementById('hideBtn').addEventListener('click', async function () {
       await request('BG_HIDE', {});
       toast('背景已隐藏');

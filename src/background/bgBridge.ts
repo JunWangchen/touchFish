@@ -21,6 +21,11 @@ export interface BgEvent {
   message: string;
 }
 
+export interface BgProgress {
+  current: number;
+  duration: number;
+}
+
 const INSPECT_FILE = path.join(os.tmpdir(), "touchfish-bg-inspect.json");
 const INSPECT_TRIGGER = path.join(os.tmpdir(), "touchfish-bg-inspect-request");
 
@@ -34,6 +39,7 @@ export class BgBridge {
 
   public onEvent?: (event: BgEvent) => void;
   public onInspect?: (payload: Record<string, unknown>) => void;
+  public onProgress?: (progress: BgProgress) => void;
 
   public get port(): number {
     return this._port;
@@ -132,6 +138,15 @@ export class BgBridge {
           }
           return;
         }
+        if (message.type === "progress") {
+          const payload = message.payload;
+          const current = Number(payload?.current);
+          const duration = Number(payload?.duration);
+          if (Number.isFinite(current) && Number.isFinite(duration)) {
+            this.onProgress?.({ current, duration });
+          }
+          return;
+        }
         if (message.type === "event" && message.name) {
           this.onEvent?.({
             name: message.name,
@@ -168,6 +183,11 @@ export class BgBridge {
   public send(state: BgState): void {
     this.latest = state;
     this.broadcast({ type: "state", payload: state });
+  }
+
+  /** 让背景层跳到指定秒数；元数据未就绪时由背景层缓存 */
+  public seek(seconds: number): void {
+    this.broadcast({ type: "seek", payload: { seconds } });
   }
 
   /** 请求渲染进程回报背景层实际 DOM 状态 */

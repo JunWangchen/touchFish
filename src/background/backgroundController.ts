@@ -5,7 +5,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
-import { BgBridge, BgState } from "./bgBridge";
+import { BgBridge, BgProgress, BgState } from "./bgBridge";
 import { buildLayerScript } from "./bgLayerScript";
 import * as patch from "./workbenchPatch";
 
@@ -28,8 +28,11 @@ export class BackgroundController {
   private readonly bridge = new BgBridge();
   private readonly statusBar: vscode.StatusBarItem;
   private state: BgState;
+  private progressValue: BgProgress = { current: 0, duration: 0 };
   private started = false;
   private starting?: Promise<boolean>;
+
+  public onProgress?: (progress: BgProgress) => void;
 
   constructor(private readonly ctx: vscode.ExtensionContext) {
     this.state = {
@@ -42,6 +45,11 @@ export class BackgroundController {
     );
     this.statusBar.command = "touchfish.background.toggle";
     this.bridge.onInspect = () => {
+      this.renderStatus();
+    };
+    this.bridge.onProgress = (progress) => {
+      this.progressValue = progress;
+      this.onProgress?.(progress);
       this.renderStatus();
     };
     this.bridge.onEvent = (event) => {
@@ -60,6 +68,10 @@ export class BackgroundController {
 
   public get current(): BgState {
     return { ...this.state };
+  }
+
+  public get progress(): BgProgress {
+    return { ...this.progressValue };
   }
 
   /** 扩展激活时调用：如果已注入过，恢复上次的视频 */
@@ -193,16 +205,34 @@ export class BackgroundController {
       });
   }
 
-  /** 播放一个视频（url 为 m3u8 / mp4 直链） */
-  public async play(url: string, title: string): Promise<void> {
+  /** 播放一个视频（url 为 m3u8 / mp4 直链，startAt 为起始秒数） */
+  public async play(url: string, title: string, startAt = 0): Promise<void> {
     if (!(await this.ensure())) {
       return;
     }
     this.state = { ...this.state, url, title, visible: true, playing: true };
+    this.progressValue = { current: 0, duration: 0 };
     this.persist();
     this.bridge.send(this.state);
+    if (startAt > 0) {
+      this.bridge.seek(startAt);
+      this.progressValue.current = startAt;
+    }
+    this.onProgress?.({ ...this.progressValue });
     this.applyTerminalAlpha();
     this.renderStatus();
+  }
+
+  /** 跳到指定秒数，供侧栏进度条调用 */
+  public seek(seconds: number): void {
+    if (!this.state.url || !Number.isFinite(seconds)) {
+      return;
+    }
+    const max = this.progressValue.duration > 0 ? this.progressValue.duration : seconds;
+    const target = Math.min(Math.max(0, seconds), max);
+    this.progressValue = { ...this.progressValue, current: target };
+    this.onProgress?.({ ...this.progressValue });
+    this.bridge.seek(target);
   }
 
   public async toggle(): Promise<void> {
@@ -237,6 +267,8 @@ export class BackgroundController {
 
   public clear(): void {
     this.state = { ...this.state, url: "", title: "", visible: false };
+    this.progressValue = { current: 0, duration: 0 };
+    this.onProgress?.({ ...this.progressValue });
     this.persist();
     this.bridge.send(this.state);
     this.restoreTerminalAlpha();
