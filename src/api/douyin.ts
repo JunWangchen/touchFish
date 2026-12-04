@@ -3,8 +3,11 @@ import { abogus } from "abogus";
 import { getOrSetCookie, buildCommonHeaders } from "../utils/apiUtils";
 import { signDouyinUrl } from "../utils/signature";
 import { showError } from "../utils/errorMessage";
+import { DouyinBrowserSearch } from "./douyinBrowserFavorites";
 
 axios.defaults.timeout = 10000;
+
+const browserSearch = new DouyinBrowserSearch();
 
 export const DOUYIN_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36";
@@ -882,16 +885,28 @@ export const searchDouyinVideo = async (
       (Array.isArray(res?.data) ? res.data.length : 0) +
       (Array.isArray(res?.aweme_list) ? res.aweme_list.length : 0);
 
-    // 空结果时用备用签名重试一次，排除签名失效导致的静默空列表
+    // 空结果先用备用签名重试，仍为空则回退到真实浏览器抓取（verify_check 风控）
     if (body.status_code === 0 && resultCount(body) === 0) {
       const fallbackParams = new URLSearchParams(params.toString());
       fallbackParams.delete("a_bogus");
       const fallbackPath = `https://www.douyin.com/aweme/v1/web/general/search/single/?${fallbackParams.toString()}`;
-      const fallbackResponse = await signedGet(fallbackPath, {
-        Referer: `https://www.douyin.com/search/${encodeURIComponent(keyword)}?aid=f594bbd9-a0e2-4651-9319-ebe3cb6298c1&type=general`,
-        "x-tt-argus": "1",
-      });
-      body = fallbackResponse.data || body;
+      try {
+        const fallbackResponse = await signedGet(fallbackPath, {
+          Referer: `https://www.douyin.com/search/${encodeURIComponent(keyword)}?aid=f594bbd9-a0e2-4651-9319-ebe3cb6298c1&type=general`,
+          "x-tt-argus": "1",
+        });
+        body = fallbackResponse.data || body;
+      } catch {
+        // 备用签名请求失败时继续走浏览器兜底
+      }
+    }
+    if (body.status_code === 0 && resultCount(body) === 0) {
+      try {
+        body = await browserSearch.get(offset, keyword, cookie ?? "");
+      } catch (error: any) {
+        console.error("[douyin search] 浏览器兜底失败:", error?.message || error);
+        showError(`抖音搜索兜底失败: ${error?.message || "未知错误"}`);
+      }
     }
 
     if (body.status_code !== 0) {
