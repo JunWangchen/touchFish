@@ -371,17 +371,17 @@
 				"touchfish.enableTencent": {
 					"type": "boolean",
 					"default": true,
-					"description": "启用腾讯视频模块"
+					"description": "启用放映厅模块"
 				},
 				"touchfish.tencentToken": {
 					"type": "string",
 					"default": "",
-					"description": "腾讯视频登录 token（由手机号验证码登录自动获取，请勿手动填写）"
+					"description": "放映厅登录 token（由手机号验证码登录自动获取，请勿手动填写）"
 				},
 				"touchfish.tencentCookie": {
 					"type": "string",
 					"default": "",
-					"description": "已废弃：请通过「腾讯视频 手机号验证码登录」获取登录态"
+					"description": "已废弃：请通过「放映厅 手机号验证码登录」获取登录态"
 				},
 				"touchfish.neteaseQuality": {
 					"type": "number",
@@ -629,7 +629,7 @@
 				{
 					"icon": "assets/tencent.svg",
 					"type": "webview",
-					"name": "腾讯视频",
+					"name": "放映厅",
 					"id": "tencent",
 					"when": "config.touchfish.enableTencent"
 				}
@@ -734,13 +734,18 @@
 			},
 			{
 				"command": "touchfish.loginTencent",
-				"title": "腾讯视频手机号验证码登录",
+				"title": "放映厅：手机号验证码登录",
 				"icon": "$(account)"
 			},
 			{
 				"command": "touchfish.tencent.playPause",
-				"title": "腾讯视频 播放/暂停",
+				"title": "放映厅：播放/暂停",
 				"icon": "$(play)"
+			},
+			{
+				"command": "touchfish.tencent.fullscreen",
+				"title": "放映厅：网页全屏",
+				"icon": "$(fullscreen)"
 			},
 			{
 				"command": "touchfish.openQQMusic",
@@ -990,6 +995,11 @@
 				},
 				{
 					"command": "touchfish.loginTencent",
+					"when": "view == tencent",
+					"group": "navigation"
+				},
+				{
+					"command": "touchfish.tencent.fullscreen",
 					"when": "view == tencent",
 					"group": "navigation"
 				}

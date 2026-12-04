@@ -1,7 +1,9 @@
 /*
- * @Description: 腾讯视频 WebviewView Provider
- * 侧栏保留内联播放器，同时把当前视频投到编辑器背景层（见 src/background）。
+ * @Description: 放映厅 WebviewView Provider
+ * 侧栏内联播放（类似 B 站），同时支持把当前视频投到编辑器背景层（见 src/background）。
  */
+import * as fs from "fs";
+import * as path from "path";
 import {
   ExtensionContext,
   ProgressLocation,
@@ -48,6 +50,20 @@ export class TencentProvider implements WebviewViewProvider {
     };
   }
 
+  /** 把 hls.js 内联进 webview；外部 script src 在部分 IDE 的 webview CSP 下会被拦掉 */
+  private hlsSource(): string {
+    try {
+      return fs
+        .readFileSync(
+          path.join(this._context.extensionUri.fsPath, "assets", "hls.min.js"),
+          "utf8",
+        )
+        .replace(/<\/script/gi, "<\\/script");
+    } catch {
+      return "";
+    }
+  }
+
   public resolveWebviewView(webviewView: WebviewView) {
     this._webviewView = webviewView;
 
@@ -65,6 +81,7 @@ export class TencentProvider implements WebviewViewProvider {
       patched: !!paths && patch.isPatched(paths),
       muted: !!this._background.current.muted,
       loggedIn: !!getConfigByKey("tencentToken"),
+      hlsSource: this.hlsSource(),
     });
   }
 
@@ -152,6 +169,12 @@ export class TencentProvider implements WebviewViewProvider {
           this._reply(webviewView, uuid, { ok: 1 });
           return;
         }
+        case "BG_PAUSE": {
+          this._background.pause();
+          this._background.setVisible(false);
+          this._reply(webviewView, uuid, { ok: 1 });
+          return;
+        }
         case "TX_LOGIN": {
           const token = await this.loginByPhone();
           this._reply(webviewView, uuid, { ok: token ? 1 : 0 });
@@ -196,6 +219,11 @@ export class TencentProvider implements WebviewViewProvider {
     void webviewView.webview.postMessage({ uuid, payload });
   }
 
+  /** 命令面板 / 侧栏标题栏：切换网页全屏（与 B 站一致，铺满侧栏） */
+  public openFullscreen(): void {
+    void this._webviewView?.webview.postMessage({ command: "WEB_FULLSCREEN" });
+  }
+
   /**
    * 手机号 + 短信验证码登录：打开可见浏览器，用户自行完成验证，
    * 扩展自动取回 token，无需手动复制 Cookie。
@@ -205,14 +233,14 @@ export class TencentProvider implements WebviewViewProvider {
       const result = await window.withProgress(
         {
           location: ProgressLocation.Notification,
-          title: "腾讯视频：请在浏览器窗口用手机号验证码登录…",
+          title: "放映厅：请在浏览器窗口用手机号验证码登录…",
           cancellable: false,
         },
         () => new KsnSmsLogin().login(),
       );
       await setConfigByKey("tencentToken", result.token);
       setKsnAuthToken(result.token);
-      void window.showInformationMessage("腾讯视频登录成功");
+      void window.showInformationMessage("放映厅登录成功");
       void this._webviewView?.webview.postMessage({
         command: "TX_AUTH_SYNC",
         payload: { loggedIn: true },
@@ -220,14 +248,14 @@ export class TencentProvider implements WebviewViewProvider {
       return result.token;
     } catch (error) {
       const message = error instanceof Error ? error.message : "登录失败";
-      void window.showWarningMessage(`腾讯视频登录失败：${message}`);
+      void window.showWarningMessage(`放映厅登录失败：${message}`);
       return "";
     }
   }
 
-  /** 播放/暂停（alt+t）：只控制编辑器背景 */
+  /** 播放/暂停（alt+t）：交给侧栏按当前播放位置处理 */
   public togglePlay() {
-    void this._background.toggle();
+    void this._webviewView?.webview.postMessage({ command: "TOGGLE_PLAY" });
   }
 
   /** 下一集 */

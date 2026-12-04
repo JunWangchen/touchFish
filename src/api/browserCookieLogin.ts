@@ -1,7 +1,7 @@
 /*
  * @Description: 通用「可见浏览器扫码登录」模块
  * 通过 CDP 启动一个可见 Chrome 打开指定登录页，用户扫码/登录后，
- * 直接读取浏览器 Cookie 并返回，适用于腾讯视频等需要登录态的场景。
+ * 直接读取浏览器 Cookie 并返回，适用于需要登录态的站点等需要登录态的场景。
  */
 import { ChildProcess } from "child_process";
 import { mkdtempSync, rmSync } from "fs";

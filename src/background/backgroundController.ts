@@ -248,6 +248,17 @@ export class BackgroundController {
     this.renderStatus();
   }
 
+  /** 只暂停播放，不改变可见性（切换到侧栏播放时用，避免双重声音） */
+  public pause(): void {
+    if (!this.state.playing) {
+      return;
+    }
+    this.state.playing = false;
+    this.persist();
+    this.bridge.send(this.state);
+    this.renderStatus();
+  }
+
   public setVisible(visible: boolean): void {
     this.state.visible = visible;
     this.persist();

@@ -433,6 +433,9 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("touchfish.tencent.playPause", () => {
       tencentProvider.getInstance().togglePlay();
     }),
+    vscode.commands.registerCommand("touchfish.tencent.fullscreen", () => {
+      tencentProvider.getInstance().openFullscreen();
+    }),
   );
 
   context.subscriptions.push(
