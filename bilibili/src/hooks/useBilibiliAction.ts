@@ -22,6 +22,9 @@ const useBilibiliAction = () => {
   // 待看分页相关
   const watchLaterPageRef = useRef(1);
 
+  // 番剧推荐分页相关
+  const bangumiPageRef = useRef(1);
+
   // 直播分页相关
   const livePageRef = useRef(1);
   const liveRecommendedLoadedRef = useRef(0);
@@ -45,6 +48,7 @@ const useBilibiliAction = () => {
     dynamicOffsetRef.current = undefined;
     hasMoreRef.current = true;
     watchLaterPageRef.current = 1;
+    bangumiPageRef.current = 1;
     livePageRef.current = 1;
     liveRecommendedLoadedRef.current = 0;
   }, []);
@@ -250,6 +254,59 @@ const useBilibiliAction = () => {
 
             dynamicPageRef.current += 1;
             setTotal(result.data.no_more ? list.length + newList.length : 999);
+          }
+        } else if (payload === "bangumi") {
+          // 番剧推荐 - 支持分页
+          if (replace) {
+            bangumiPageRef.current = 1;
+          }
+
+          const result = await apiClient.getBangumiRecommend(
+            bangumiPageRef.current,
+            20,
+          );
+
+          if (result.code === 0 && result.data?.list) {
+            const newList: BilibiliListItem[] = result.data.list.map(
+              (item: any) => {
+                const seasonId = item.season_id || item.media_id || 0;
+                return {
+                  id: seasonId,
+                  bvid: "",
+                  cid: 0,
+                  uri: `https://www.bilibili.com/bangumi/play/ss${seasonId}`,
+                  pic: item.cover || "",
+                  title: item.title || "",
+                  duration: 0,
+                  pubdate: 0,
+                  owner: {
+                    mid: 0,
+                    name: item.studio || "番剧",
+                    face: "",
+                  },
+                  stat: {
+                    view: 0,
+                    like: 0,
+                    danmaku: 0,
+                  },
+                  is_followed: 0,
+                  pub_time: item.index_show || item.index || "番剧",
+                  is_bangumi: true,
+                  bangumi_season_id: seasonId,
+                };
+              },
+            );
+
+            setList((currentList) =>
+              replace ? newList : [...currentList, ...newList],
+            );
+
+            bangumiPageRef.current += 1;
+            setTotal(
+              result.data.has_next
+                ? 999
+                : (replace ? newList.length : list.length + newList.length),
+            );
           }
         } else if (payload === "live" || (payload.startsWith("live_") && forceRefresh)) {
           // 直播新接口（聚合所有分类，不分页）

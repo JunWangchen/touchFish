@@ -985,6 +985,122 @@ export const searchAll = async (keyword: string, page: number = 1) => {
 };
 
 /**
+ * 获取番剧推荐列表
+ * https://api.bilibili.com/pgc/season/index/result
+ */
+export const getBangumiRecommend = async (
+  page: number = 1,
+  pageSize: number = 20,
+  seasonType: number = 1,
+) => {
+  try {
+    return await axios.get(
+      "https://api.bilibili.com/pgc/season/index/result",
+      {
+        params: {
+          season_type: seasonType,
+          type: 1,
+          page,
+          pagesize: pageSize,
+          season_version: -1,
+          spoken_language_type: -1,
+          area: -1,
+          is_finish: -1,
+          copyright: -1,
+          season_status: -1,
+          season_month: -1,
+          year: -1,
+          style_id: -1,
+          order: 3,
+          sort: 0,
+        },
+        headers: await getBilibiliHeaders(),
+      },
+    );
+  } catch (error: any) {
+    showError(`获取番剧推荐失败: ${error.message}`);
+    return {
+      data: {
+        code: -1,
+        message: error.message,
+        data: { list: [], has_next: 0 },
+      },
+    };
+  }
+};
+
+/**
+ * 获取番剧详情与分集列表
+ * https://api.bilibili.com/pgc/view/web/season
+ */
+export const getBangumiSeason = async (seasonId: number) => {
+  try {
+    return await axios.get("https://api.bilibili.com/pgc/view/web/season", {
+      params: { season_id: seasonId },
+      headers: await getBilibiliHeaders({
+        Referer: `https://www.bilibili.com/bangumi/play/ss${seasonId}`,
+      }),
+    });
+  } catch (error: any) {
+    showError(`获取番剧详情失败: ${error.message}`);
+    return {
+      data: {
+        code: -1,
+        message: error.message,
+        result: null,
+      },
+    };
+  }
+};
+
+/**
+ * 获取番剧正片播放地址
+ * https://api.bilibili.com/pgc/player/web/playurl
+ */
+export const getBangumiPlayUrl = async (
+  bvid: string,
+  cid: number,
+  epId?: number,
+) => {
+  try {
+    const response = await axios.get(
+      "https://api.bilibili.com/pgc/player/web/playurl",
+      {
+        params: {
+          bvid,
+          cid,
+          ep_id: epId,
+          qn: 64,
+          fnval: 0,
+          fourk: 0,
+          platform: "web",
+        },
+        headers: await getBilibiliHeaders({
+          Referer: epId
+            ? `https://www.bilibili.com/bangumi/play/ep${epId}`
+            : "https://www.bilibili.com/",
+        }),
+      },
+    );
+    const payload = response.data?.result || response.data?.data;
+    if (payload) {
+      payload.cid = cid;
+      response.data.data = payload;
+    }
+    return response;
+  } catch (error: any) {
+    showError(`获取番剧播放地址失败: ${error.message}`);
+    return {
+      data: {
+        code: -1,
+        message: error.message,
+        data: null,
+      },
+    };
+  }
+};
+
+/**
  * 获取用户上传的视频列表
  * https://api.bilibili.com/x/series/recArchivesByKeywords?mid=xxx&keywords&pn=1
  */

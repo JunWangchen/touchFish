@@ -944,11 +944,14 @@ export const searchDouyinVideo = async (
           hasDouyinVideoPlaySource(item),
       );
 
+    const rawCount = resultCount(body);
     return {
       status_code: 0,
       status_msg:
         awemeList.length === 0
-          ? `接口返回 ${resultCount(body)} 条数据，未解析出视频或直播`
+          ? rawCount === 0
+            ? "接口未返回数据，可能是签名失效或 Cookie 过期，请更新 Cookie 后重试"
+            : `接口返回 ${rawCount} 条数据，未解析出视频或直播`
           : undefined,
       aweme_list: awemeList,
       cursor: body.cursor ?? offset + count,

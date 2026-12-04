@@ -14,6 +14,8 @@ export interface BgState {
   opacity: number;
   playing: boolean;
   visible: boolean;
+  /** true 表示静音；默认有声播放 */
+  muted?: boolean;
 }
 
 export interface BgEvent {

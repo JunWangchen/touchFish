@@ -30,7 +30,7 @@ const HTML_CANDIDATES = [
 const MARK_START = "/*__TF_BG_START__*/";
 const MARK_END = "/*__TF_BG_END__*/";
 const META_NAME = ".touchfish-bg.json";
-const VERSION = "19";
+const VERSION = "20";
 
 export interface PatchPaths {
   appRoot: string;

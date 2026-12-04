@@ -18,6 +18,10 @@ export const defTab: TabItem[] = [
     label: "热门",
   },
   {
+    key: "bangumi",
+    label: "番剧",
+  },
+  {
     key: "live",
     label: "直播",
   },

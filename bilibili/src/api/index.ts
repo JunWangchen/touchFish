@@ -13,6 +13,8 @@ import type {
   BilibiliFavoriteFoldersResponse,
   BilibiliFavoriteDetailResponse,
   BilibiliPlayUrlResponse,
+  BilibiliBangumiRecommendResponse,
+  BilibiliBangumiSeasonResponse,
   BilibiliWatchLaterDelResponse,
   BilibiliDanmakuResponse,
   BilibiliSearchResponse,
@@ -138,6 +140,33 @@ export class BilibiliApi {
       "BILIBILI_PLAYURL",
       { bvid, cid },
       "获取播放链接中..."
+    );
+  }
+
+  // 获取番剧推荐列表
+  getBangumiRecommend(page: number = 1, pageSize: number = 20, seasonType: number = 1) {
+    return this.request<BilibiliBangumiRecommendResponse>(
+      "BILIBILI_BANGUMI_RECOMMEND",
+      { page, pageSize, seasonType },
+      "请求番剧推荐中..."
+    );
+  }
+
+  // 获取番剧详情与分集列表
+  getBangumiSeason(seasonId: number) {
+    return this.request<BilibiliBangumiSeasonResponse>(
+      "BILIBILI_BANGUMI_SEASON",
+      { seasonId },
+      "请求番剧详情中..."
+    );
+  }
+
+  // 获取番剧正片播放链接
+  getBangumiPlayUrl(bvid: string, cid: number, epId?: number) {
+    return this.request<BilibiliPlayUrlResponse>(
+      "BILIBILI_BANGUMI_PLAYURL",
+      { bvid, cid, epId },
+      "获取番剧播放链接中..."
     );
   }
 

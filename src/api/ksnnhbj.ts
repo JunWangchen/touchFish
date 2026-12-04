@@ -9,6 +9,17 @@ const SITE_ORIGIN = "https://m.ksnnhbj.com";
 const API_PREFIX = `${SITE_ORIGIN}/api/mw-movie`;
 const SIGN_KEY = "cb808529bae6b6be45ecfab29a4889bc";
 
+/** 手机号短信登录后拿到的 token，由 Provider 在启动/登录时注入 */
+let authToken = "";
+
+export function setKsnAuthToken(token: string): void {
+  authToken = String(token || "").trim();
+}
+
+export function getKsnAuthToken(): string {
+  return authToken;
+}
+
 export interface KsnCategory {
   id: number;
   name: string;
@@ -68,6 +79,7 @@ function buildSignHeaders(params: Record<string, string | number>) {
     t,
     deviceId: randomUUID(),
     "client-type": "3",
+    ...(authToken ? { authorization: authToken } : {}),
   };
 }
 
@@ -227,9 +239,14 @@ export async function getKsnPlaySources(
       needLogin: !!item.needLogin,
     }));
   sources.sort((a, b) => {
-    const aFree = a.resolution <= 480 ? 1 : 0;
-    const bFree = b.resolution <= 480 ? 1 : 0;
-    return bFree - aFree || b.resolution - a.resolution;
+    if (!authToken) {
+      // 未登录时高清晰度标记 needLogin，优先给可直接播放的 480P
+      const aFree = a.resolution <= 480 ? 1 : 0;
+      const bFree = b.resolution <= 480 ? 1 : 0;
+      return bFree - aFree || b.resolution - a.resolution;
+    }
+    // 已登录（手机号验证码）后从高到低排列，用户可直接选 1080P/720P
+    return b.resolution - a.resolution;
   });
   return sources;
 }

@@ -56,6 +56,21 @@ const PlayBar: React.FC = () => {
 
   const hasPages = Boolean(currentVideo?.pages && currentVideo.pages.length > 1);
 
+  // 播放列表打开时默认展开选集面板，但允许用户单独关闭
+  useEffect(() => {
+    if (isPlaylistOpen && hasPages) {
+      setIsPagesOpen(true);
+    }
+  }, [isPlaylistOpen, hasPages, currentVideo?.id]);
+
+  // 播放器关闭后重置面板状态，避免下次播放时残留展开
+  useEffect(() => {
+    if (!currentVideo) {
+      setIsPagesOpen(false);
+      setIsSeasonOpen(false);
+    }
+  }, [currentVideo]);
+
   const seasonEpisodes = useMemo(
     () =>
       currentVideo
@@ -91,6 +106,7 @@ const PlayBar: React.FC = () => {
             bvid: currentVideo.bvid,
             cid: currentVideo.cid || 0,
             duration: currentVideo.duration,
+            is_bangumi: currentVideo.is_bangumi,
           }
         : null,
     [currentVideo]
@@ -154,7 +170,7 @@ const PlayBar: React.FC = () => {
       setIsLoading(true);
 
       try {
-        if (video.duration === 0) {
+        if (!video.is_bangumi && video.duration === 0) {
           const result = await apiClient.getLivePlayUrl(video.id);
           if (
             !isStaleRequest() &&
@@ -175,8 +191,8 @@ const PlayBar: React.FC = () => {
         let currentCid = video.cid;
         let currentPages = video.pages;
 
-        // 如果没有 pages 列表，或者没有 cid，我们通过 getVideoInfo 获取
-        if (!currentPages || currentPages.length === 0 || !currentCid) {
+        // 如果没有 pages 列表，或者没有 cid，我们通过 getVideoInfo 获取；番剧走 PGC 接口，不需要补全
+        if (!video.is_bangumi && (!currentPages || currentPages.length === 0 || !currentCid)) {
           try {
             const infoRes = await apiClient.getVideoInfo(video.bvid);
             if (infoRes.code === 0 && infoRes.data) {
@@ -219,7 +235,7 @@ const PlayBar: React.FC = () => {
           } catch (e) {
             console.error("后台补全视频分P信息失败", e);
           }
-        } else if (!video.ugc_season) {
+        } else if (!video.ugc_season && !video.is_bangumi) {
           // pages 已存在时后台补一次合集信息，避免阻塞起播
           void (async () => {
             try {
@@ -254,7 +270,13 @@ const PlayBar: React.FC = () => {
         }
 
         const playCid = currentCid || video.cid;
-        const result = await apiClient.getPlayUrl(video.bvid, playCid);
+        const result = video.is_bangumi
+          ? await apiClient.getBangumiPlayUrl(
+              video.bvid,
+              playCid,
+              video.bangumi_ep_id,
+            )
+          : await apiClient.getPlayUrl(video.bvid, playCid);
         if (
           !isStaleRequest() &&
           result.code === 0 &&
@@ -603,7 +625,7 @@ const PlayBar: React.FC = () => {
         </AnimatePresence>
 
         {/* 选集面板 */}
-        {(isPagesOpen || isPlaylistOpen) && currentVideo && currentVideo.pages && currentVideo.pages.length > 1 && (
+        {isPagesOpen && currentVideo && currentVideo.pages && currentVideo.pages.length > 1 && (
           <div className="playbar-pages-panel">
             <div className="playbar-pages-header">
               <span className="playbar-pages-title">
@@ -708,7 +730,7 @@ const PlayBar: React.FC = () => {
                     bvid={currentVideo.bvid}
                     cid={currentVideo.cid}
                     danmakuData={danmakuData}
-                    isLive={currentVideo.duration === 0}
+                    isLive={currentVideo.duration === 0 && !currentVideo.is_bangumi}
                     progress={currentVideo.progress}
                     isDanmakuOpen={isDanmakuOpen}
                     getInstance={handleArtInstance}
@@ -792,7 +814,7 @@ const PlayBar: React.FC = () => {
               color={isSeasonOpen ? "primary" : "default"}
               variant="filled"
               onClick={() => {
-                setIsSeasonOpen(!isSeasonOpen);
+                setIsSeasonOpen((open) => !open);
                 setIsPagesOpen(false);
               }}
               title={`合集 (${seasonEpisodes.length})`}
@@ -807,7 +829,7 @@ const PlayBar: React.FC = () => {
               color={isPagesOpen ? "primary" : "default"}
               variant="filled"
               onClick={() => {
-                setIsPagesOpen(!isPagesOpen);
+                setIsPagesOpen((open) => !open);
                 setIsSeasonOpen(false);
               }}
               title={`分P选集 (${currentP ? `P${currentP.page}` : ""}/${currentVideo?.pages?.length || 0})`}

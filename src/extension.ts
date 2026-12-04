@@ -458,16 +458,8 @@ export function activate(context: vscode.ExtensionContext) {
     }),
   );
   context.subscriptions.push(
-    vscode.commands.registerCommand("touchfish.setTencentCookie", async () => {
-      const cookie = await vscode.window.showInputBox({
-        prompt: "请输入腾讯视频 Cookie (可在浏览器登录 v.qq.com 后通过控制台获取)",
-        placeHolder: "vqq_access_token=...; vqq_vusession=...;",
-        ignoreFocusOut: true,
-      });
-      if (cookie !== undefined) {
-        await setConfigByKey("tencentCookie", cookie);
-        vscode.window.showInformationMessage("腾讯视频 Cookie 设置成功");
-      }
+    vscode.commands.registerCommand("touchfish.loginTencent", async () => {
+      await tencentProvider.getInstance().loginByPhone();
     }),
   );
 

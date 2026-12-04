@@ -115,7 +115,8 @@ body {
   &.grid-mode {
     scroll-snap-type: none;
     overflow-y: auto;
-    background-color: var(--vscode-sideBar-background, #1e1e1e);
+    // 固定深色，避免 VS Code 切到浅色/灰色主题时整页发灰
+    background-color: #000;
   }
 
   &.search-mode .dy-grid-container.search-grid {
@@ -131,7 +132,7 @@ body {
   width: 100%;
   z-index: 90;
   padding: 8px 12px;
-  background: var(--vscode-sideBar-background, #1e1e1e);
+  background: #000;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 

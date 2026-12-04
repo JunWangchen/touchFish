@@ -36,20 +36,22 @@ const ThemeWrapper = () => {
 
   const antdTheme = useMemo(
     () => ({
-      algorithm: isLightTheme ? theme.defaultAlgorithm : theme.darkAlgorithm,
+      // 抖音界面固定深色风格：浅色主题下使用 defaultAlgorithm 会让控件整体发灰，
+      // 且前景色跟随 VS Code 变量会变成深色字，压在深色背景上几乎看不清
+      algorithm: theme.darkAlgorithm,
       token: {
         fontSize: fontSize,
         fontSizeSM: 13,
-        colorBorderSecondary: "var(--vscode-chat-requestBorder)",
-        colorText: "var(--vscode-foreground)",
-        colorTextDescription: "var(--vscode-descriptionForeground)",
-        colorTextSecondary: "var(--vscode-descriptionForeground)",
-        colorBorder: "var(--vscode-chat-requestBorder)",
-        colorSplit: "var(--vscode-chat-requestBorder)",
-        colorLink: "var(--vscode-textLink-foreground)",
-        colorLinkHover: "var(--vscode-textLink-activeForeground)",
-        colorIcon: "var(--vscode-icon-foreground)",
-        colorIconHover: "var(--vscode-foreground)",
+        colorBorderSecondary: "rgba(255,255,255,0.12)",
+        colorText: "rgba(255,255,255,0.88)",
+        colorTextDescription: "rgba(255,255,255,0.45)",
+        colorTextSecondary: "rgba(255,255,255,0.65)",
+        colorBorder: "rgba(255,255,255,0.12)",
+        colorSplit: "rgba(255,255,255,0.08)",
+        colorLink: "#fe2c55",
+        colorLinkHover: "#ff6b81",
+        colorIcon: "rgba(255,255,255,0.75)",
+        colorIconHover: "#fff",
         borderRadius: 10,
       },
       components: {
@@ -63,7 +65,7 @@ const ThemeWrapper = () => {
         },
       },
     }),
-    [isLightTheme, fontSize]
+    [fontSize]
   );
 
   return (

@@ -26,6 +26,9 @@ import {
   getUserVideos,
   getUserCard,
   modifyRelation,
+  getBangumiRecommend,
+  getBangumiSeason,
+  getBangumiPlayUrl,
   generateQRCode,
   pollQRCode,
   getLoginUserInfo,
@@ -653,6 +656,36 @@ export class BilibiliProvider extends BaseWebviewProvider {
         const res = await getPlayUrl(bvid, cid);
         webviewView.webview.postMessage({
           command: "BILIBILI_PLAYURL_RESULT",
+          payload: res.data,
+          uuid,
+        } as CommandsType<any>);
+        break;
+      }
+      case "BILIBILI_BANGUMI_RECOMMEND": {
+        const { page = 1, pageSize = 20, seasonType = 1 } = payload || {};
+        const res = await getBangumiRecommend(page, pageSize, seasonType);
+        webviewView.webview.postMessage({
+          command: "BILIBILI_BANGUMI_RECOMMEND_RESULT",
+          payload: res.data,
+          uuid,
+        } as CommandsType<any>);
+        break;
+      }
+      case "BILIBILI_BANGUMI_SEASON": {
+        const { seasonId } = payload || {};
+        const res = await getBangumiSeason(seasonId);
+        webviewView.webview.postMessage({
+          command: "BILIBILI_BANGUMI_SEASON_RESULT",
+          payload: res.data,
+          uuid,
+        } as CommandsType<any>);
+        break;
+      }
+      case "BILIBILI_BANGUMI_PLAYURL": {
+        const { bvid, cid, epId } = payload || {};
+        const res = await getBangumiPlayUrl(bvid, cid, epId);
+        webviewView.webview.postMessage({
+          command: "BILIBILI_BANGUMI_PLAYURL_RESULT",
           payload: res.data,
           uuid,
         } as CommandsType<any>);

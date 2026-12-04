@@ -20,9 +20,11 @@ import type {
   BilibiliSearchVideoItem,
   BilibiliOwner,
   BilibiliSearchUserItem,
+  BilibiliBangumiSearchItem,
 } from "../types/bilibili";
 import useBilibiliAction from "../hooks/useBilibiliAction";
 import VideoCard from "./VideoCard";
+import BangumiCard from "./BangumiCard";
 
 interface SearchDrawerProps {
   open: boolean;
@@ -57,6 +59,9 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
   const [userResult, setUserResult] = useState<BilibiliSearchUserItem | null>(
     null
   );
+  const [bangumiResults, setBangumiResults] = useState<
+    BilibiliBangumiSearchItem[]
+  >([]);
   const { searchBilibili, addToWatchLater } = useBilibiliAction();
 
   const handleSearch = useCallback(
@@ -67,6 +72,7 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
       }
       setSearchResults([]);
       setUserResult(null);
+      setBangumiResults([]);
       setLoading(true);
       try {
         const result = await searchBilibili(trimmed);
@@ -90,6 +96,16 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
           if (videoRes?.data && Array.isArray(videoRes.data)) {
             setSearchResults(videoRes.data as BilibiliSearchVideoItem[]);
           }
+
+          // 提取番剧结果
+          const bangumiRes = result.data.result.find(
+            (item) => item.result_type === "media_bangumi"
+          );
+          if (bangumiRes?.data && Array.isArray(bangumiRes.data)) {
+            setBangumiResults(
+              bangumiRes.data as BilibiliBangumiSearchItem[]
+            );
+          }
         }
       } catch (error) {
         console.error("Search failed:", error);
@@ -105,6 +121,7 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
     form.resetFields();
     setSearchResults([]);
     setUserResult(null);
+    setBangumiResults([]);
     setLoading(false);
   }, [form, onClose]);
 
@@ -143,6 +160,28 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
     };
   };
 
+  // 将番剧搜索结果转换为 BangumiCard 需要的格式
+  const convertBangumiToListItem = (item: BilibiliBangumiSearchItem) => {
+    const seasonId = item.season_id || item.media_id || 0;
+    const pic = item.pic || "";
+    return {
+      id: seasonId,
+      bvid: "",
+      cid: 0,
+      uri: `https://www.bilibili.com/bangumi/play/ss${seasonId}`,
+      pic: pic.startsWith("//") ? `https:${pic}` : pic,
+      title: item.title.replace(/<[^>]+>/g, ""),
+      duration: 0,
+      pubdate: 0,
+      owner: { mid: 0, name: item.styles || "番剧", face: "" },
+      stat: { view: 0, like: 0, danmaku: 0 },
+      is_followed: 0,
+      pub_time: item.ep_count ? `共 ${item.ep_count} 话` : "番剧",
+      is_bangumi: true,
+      bangumi_season_id: seasonId,
+    };
+  };
+
   const handleUserCardClick = () => {
     if (userResult && onUserClick) {
       onUserClick({
@@ -160,7 +199,11 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
       getContainer={false}
       title="B站搜索"
       placement="bottom"
-      height={searchResults.length > 0 || userResult ? "90vh" : "auto"}
+      height={
+        searchResults.length > 0 || bangumiResults.length > 0 || userResult
+          ? "90vh"
+          : "auto"
+      }
       open={open}
       onClose={closeFunc}
       destroyOnHidden
@@ -198,7 +241,7 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
       <Divider>搜索结果</Divider>
       {loading ? (
         <div style={{ textAlign: "center", padding: "20px" }}>加载中...</div>
-      ) : searchResults.length > 0 || userResult ? (
+      ) : searchResults.length > 0 || bangumiResults.length > 0 || userResult ? (
         <>
           {/* 用户搜索结果卡片 */}
           {userResult && (
@@ -336,6 +379,29 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
                 </div>
               </Card>
             </motion.div>
+          )}
+
+          {bangumiResults.length > 0 && (
+            <>
+              <Divider orientation="left" plain>
+                番剧
+              </Divider>
+              <List
+                dataSource={bangumiResults}
+                renderItem={(item) => (
+                  <motion.div
+                    key={item.season_id || item.media_id || item.title}
+                    initial={{ opacity: 0, y: 20 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true }}
+                    transition={{ duration: 0.4 }}
+                    style={{ marginBottom: 12 }}
+                  >
+                    <BangumiCard item={convertBangumiToListItem(item)} />
+                  </motion.div>
+                )}
+              />
+            </>
           )}
 
           <List

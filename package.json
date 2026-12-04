@@ -373,9 +373,15 @@
 					"default": true,
 					"description": "启用腾讯视频模块"
 				},
+				"touchfish.tencentToken": {
+					"type": "string",
+					"default": "",
+					"description": "腾讯视频登录 token（由手机号验证码登录自动获取，请勿手动填写）"
+				},
 				"touchfish.tencentCookie": {
 					"type": "string",
-					"description": "腾讯视频 Cookie"
+					"default": "",
+					"description": "已废弃：请通过「腾讯视频 手机号验证码登录」获取登录态"
 				},
 				"touchfish.neteaseQuality": {
 					"type": "number",
@@ -727,9 +733,9 @@
 				"icon": "$(settings-gear)"
 			},
 			{
-				"command": "touchfish.setTencentCookie",
-				"title": "设置腾讯视频Cookie",
-				"icon": "$(settings-gear)"
+				"command": "touchfish.loginTencent",
+				"title": "腾讯视频手机号验证码登录",
+				"icon": "$(account)"
 			},
 			{
 				"command": "touchfish.tencent.playPause",
@@ -983,7 +989,7 @@
 					"group": "navigation"
 				},
 				{
-					"command": "touchfish.setTencentCookie",
+					"command": "touchfish.loginTencent",
 					"when": "view == tencent",
 					"group": "navigation"
 				}

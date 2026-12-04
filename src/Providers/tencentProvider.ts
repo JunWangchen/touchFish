@@ -4,6 +4,7 @@
  */
 import {
   ExtensionContext,
+  ProgressLocation,
   WebviewView,
   WebviewViewProvider,
   env,
@@ -15,7 +16,10 @@ import {
   getKsnVideoDetail,
   getKsnVideoList,
   searchKsnVideos,
+  setKsnAuthToken,
 } from "../api/ksnnhbj";
+import { KsnSmsLogin } from "../api/ksnnhbjLogin";
+import { getConfigByKey, setConfigByKey } from "../core/config";
 import { BackgroundController } from "../background/backgroundController";
 import * as patch from "../background/workbenchPatch";
 import { getTencentViewHtml } from "./tencentViewHtml";
@@ -35,6 +39,7 @@ export class TencentProvider implements WebviewViewProvider {
     private readonly _context: ExtensionContext,
     private readonly _background: BackgroundController,
   ) {
+    setKsnAuthToken(getConfigByKey("tencentToken") || "");
     this._background.onProgress = (progress) => {
       void this._webviewView?.webview.postMessage({
         command: "BG_PROGRESS",
@@ -58,6 +63,8 @@ export class TencentProvider implements WebviewViewProvider {
     const paths = patch.resolvePaths(env.appRoot ?? "");
     webviewView.webview.html = getTencentViewHtml(KSN_CATEGORIES, {
       patched: !!paths && patch.isPatched(paths),
+      muted: !!this._background.current.muted,
+      loggedIn: !!getConfigByKey("tencentToken"),
     });
   }
 
@@ -140,6 +147,22 @@ export class TencentProvider implements WebviewViewProvider {
           this._reply(webviewView, uuid, { ok: 1 });
           return;
         }
+        case "BG_MUTE": {
+          this._background.setMuted(Boolean(payload.muted));
+          this._reply(webviewView, uuid, { ok: 1 });
+          return;
+        }
+        case "TX_LOGIN": {
+          const token = await this.loginByPhone();
+          this._reply(webviewView, uuid, { ok: token ? 1 : 0 });
+          return;
+        }
+        case "TX_LOGOUT": {
+          await setConfigByKey("tencentToken", "");
+          setKsnAuthToken("");
+          this._reply(webviewView, uuid, { ok: 1 });
+          return;
+        }
         case "BG_UNINSTALL": {
           const pick = await window.showWarningMessage(
             "将把 workbench 文件还原成原样（去掉背景功能），需要重载窗口。",
@@ -171,6 +194,35 @@ export class TencentProvider implements WebviewViewProvider {
     payload: Record<string, unknown>,
   ): void {
     void webviewView.webview.postMessage({ uuid, payload });
+  }
+
+  /**
+   * 手机号 + 短信验证码登录：打开可见浏览器，用户自行完成验证，
+   * 扩展自动取回 token，无需手动复制 Cookie。
+   */
+  public async loginByPhone(): Promise<string> {
+    try {
+      const result = await window.withProgress(
+        {
+          location: ProgressLocation.Notification,
+          title: "腾讯视频：请在浏览器窗口用手机号验证码登录…",
+          cancellable: false,
+        },
+        () => new KsnSmsLogin().login(),
+      );
+      await setConfigByKey("tencentToken", result.token);
+      setKsnAuthToken(result.token);
+      void window.showInformationMessage("腾讯视频登录成功");
+      void this._webviewView?.webview.postMessage({
+        command: "TX_AUTH_SYNC",
+        payload: { loggedIn: true },
+      });
+      return result.token;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "登录失败";
+      void window.showWarningMessage(`腾讯视频登录失败：${message}`);
+      return "";
+    }
   }
 
   /** 播放/暂停（alt+t）：只控制编辑器背景 */

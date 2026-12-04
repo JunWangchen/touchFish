@@ -35,6 +35,7 @@ import dayjs from "dayjs";
 import "dayjs/locale/zh-cn";
 import _relativeTime from "dayjs/plugin/relativeTime";
 import VideoCard from "./components/VideoCard";
+import BangumiCard from "./components/BangumiCard";
 import { loaderFunc } from "./utils/loader";
 import { defTab, TabItem } from "./data/tabs";
 import useBilibiliAction from "./hooks/useBilibiliAction";
@@ -306,23 +307,27 @@ function App() {
                   viewport={{ once: true }}
                   transition={{ duration: 0.4 }}
                 >
-                  <VideoCard
-                    item={item}
-                    onCopyLink={copyLink}
-                    onAddToWatchLater={
-                      activeKey !== "watchlater" ? addToWatchLater : undefined
-                    }
-                    onDeleteFromWatchLater={
-                      activeKey === "watchlater" ? delFromWatchLater : undefined
-                    }
-                    onGetPlayUrl={getPlayUrl}
-                    onGetLivePlayUrl={getLivePlayUrl}
-                    onGetDanmaku={getDanmaku}
-                    onUserClick={(owner) => {
-                      setSelectedUser(owner);
-                      setUserProfileOpen(true);
-                    }}
-                  />
+                  {activeKey === "bangumi" ? (
+                    <BangumiCard item={item} />
+                  ) : (
+                    <VideoCard
+                      item={item}
+                      onCopyLink={copyLink}
+                      onAddToWatchLater={
+                        activeKey !== "watchlater" ? addToWatchLater : undefined
+                      }
+                      onDeleteFromWatchLater={
+                        activeKey === "watchlater" ? delFromWatchLater : undefined
+                      }
+                      onGetPlayUrl={getPlayUrl}
+                      onGetLivePlayUrl={getLivePlayUrl}
+                      onGetDanmaku={getDanmaku}
+                      onUserClick={(owner) => {
+                        setSelectedUser(owner);
+                        setUserProfileOpen(true);
+                      }}
+                    />
+                  )}
                 </motion.div>
               ))}
             </div>

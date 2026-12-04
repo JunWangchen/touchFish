@@ -266,6 +266,10 @@ export interface BilibiliListItem {
   // 播放进度
   progress?: number;
   viewed?: boolean;
+  // 番剧（PGC）相关
+  is_bangumi?: boolean;
+  bangumi_season_id?: number;
+  bangumi_ep_id?: number;
 }
 
 // ============== 动态 API 类型 ==============
@@ -459,6 +463,36 @@ export interface BilibiliPlayUrlResponse {
   } | null;
 }
 
+// ============== 番剧（PGC）API 类型 ==============
+
+export interface BilibiliBangumiRecommendResponse {
+  code: number;
+  message: string;
+  data?: {
+    list: any[];
+    has_next?: number;
+    total?: number;
+  } | null;
+}
+
+export interface BilibiliBangumiSeasonResponse {
+  code: number;
+  message: string;
+  result?: any | null;
+}
+
+export interface BilibiliBangumiSearchItem {
+  media_id?: number;
+  season_id?: number;
+  title: string;
+  pic?: string;
+  desc?: string;
+  styles?: string;
+  score?: number | string;
+  ep_count?: number;
+  season_type_name?: string;
+}
+
 // 移除待看响应
 export interface BilibiliWatchLaterDelResponse {
   code: number;
@@ -535,7 +569,10 @@ export interface BilibiliSearchUserItem {
 // 搜索结果项
 export interface BilibiliSearchResultItem {
   result_type: string;
-  data: BilibiliSearchVideoItem[] | BilibiliSearchUserItem[];
+  data:
+    | BilibiliSearchVideoItem[]
+    | BilibiliSearchUserItem[]
+    | BilibiliBangumiSearchItem[];
 }
 
 // 搜索响应

@@ -5,7 +5,7 @@ import type Artplayer from 'artplayer';
 export interface UseBilibiliHeartbeatParams {
   apiClient: BilibiliApi;
   artRef: React.RefObject<Artplayer | null>;
-  videoInfo: { aid: number; bvid: string; cid: number; duration: number } | null | undefined;
+  videoInfo: { aid: number; bvid: string; cid: number; duration: number; is_bangumi?: boolean } | null | undefined;
   isPlaying: boolean;
 }
 
@@ -31,7 +31,7 @@ export function useBilibiliHeartbeat({
 
   const reportHeartbeat = useCallback(
     (playType: number, playedTime?: number) => {
-      if (!videoInfo || videoInfo.duration === 0) return;
+      if (!videoInfo || videoInfo.duration === 0 || videoInfo.is_bangumi) return;
       const time =
         playedTime !== undefined
           ? playedTime
@@ -83,7 +83,7 @@ export function useBilibiliHeartbeat({
   }, [reportHeartbeat]);
 
   const reportEnded = useCallback(() => {
-    if (!videoInfo || videoInfo.duration === 0) return;
+    if (!videoInfo || videoInfo.duration === 0 || videoInfo.is_bangumi) return;
     isEndedRef.current = true;
     console.log(
       `[useBilibiliHeartbeat] 完播上报 (aid: ${videoInfo.aid}, bvid: ${videoInfo.bvid})`
@@ -92,7 +92,7 @@ export function useBilibiliHeartbeat({
   }, [reportHeartbeat, videoInfo]);
 
   const reportClose = useCallback(() => {
-    if (!videoInfo || videoInfo.duration === 0) return;
+    if (!videoInfo || videoInfo.duration === 0 || videoInfo.is_bangumi) return;
     if (!isEndedRef.current) {
       reportHeartbeat(2);
     }

@@ -1,11 +1,13 @@
 /*
- * 腾讯视频侧栏 Webview：只做栏目 / 搜索 / 剧集选择，
+ * 腾讯视频侧栏 Webview：栏目 / 搜索 / 剧集选择 / 手机号验证码登录，
  * 播放交给编辑器背景层（见 src/background）。
  */
 import { KsnCategory } from "../api/ksnnhbj";
 
 export interface TencentViewOptions {
   patched: boolean;
+  muted: boolean;
+  loggedIn: boolean;
 }
 
 export function getTencentViewHtml(
@@ -13,6 +15,8 @@ export function getTencentViewHtml(
   options: TencentViewOptions,
 ): string {
   const patched = options.patched ? "true" : "false";
+  const muted = options.muted ? "true" : "false";
+  const loggedIn = options.loggedIn ? "true" : "false";
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -34,6 +38,13 @@ export function getTencentViewHtml(
       color: var(--vscode-textLink-foreground, #4ea1ff);
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
+    .auth {
+      display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+      padding: 0 8px 6px; font-size: 10px;
+      color: var(--vscode-descriptionForeground, #999);
+    }
+    .auth [hidden] { display: none; }
+    .auth .status { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .cats { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 8px 6px; }
     .cat {
       padding: 2px 7px; border-radius: 10px; cursor: pointer; font-size: 11px;
@@ -124,6 +135,11 @@ export function getTencentViewHtml(
 <body>
   <div class="wrap">
     <div class="brand">腾讯视频 · 背景播放</div>
+    <div class="auth">
+      <button id="loginBtn" type="button">手机号验证码登录</button>
+      <span class="status" id="authStatus">未登录 · 登录后可选高清画质</span>
+      <button id="logoutBtn" type="button" hidden>退出登录</button>
+    </div>
     <div class="cats" id="cats"></div>
     <input id="search" class="search" placeholder="搜索片名后回车" />
     <div class="search-bar" id="searchBar" hidden>
@@ -139,6 +155,7 @@ export function getTencentViewHtml(
     <div class="foot">
       <button id="bgToggleBtn" type="button">暂停/继续</button>
       <button id="nextBtn" type="button">下一集</button>
+      <button id="soundBtn" type="button">声音：开</button>
       <label>画质 <select id="qualitySel"></select></label>
       <button id="hideBtn" type="button">隐藏背景</button>
       <label>透明 <input id="bgOpacity" type="range" min="10" max="100" /></label>
@@ -149,6 +166,8 @@ export function getTencentViewHtml(
   <script>
     const vscode = acquireVsCodeApi();
     const PATCHED = ${patched};
+    const INITIAL_MUTED = ${muted};
+    const INITIAL_LOGGED_IN = ${loggedIn};
     const listEl = document.getElementById('list');
     const catsEl = document.getElementById('cats');
     const epsEl = document.getElementById('eps');
@@ -161,6 +180,7 @@ export function getTencentViewHtml(
       category: categories.length ? categories[0].id : 2,
       page: 1, vod: null, episodes: [], index: -1, keyword: '',
       currentUrl: '', currentTitle: '', bgPlaying: true,
+      muted: INITIAL_MUTED, loggedIn: INITIAL_LOGGED_IN,
       sources: [], sortedSources: [],
       quality: Number(localStorage.getItem('ksn.quality') || '0'),
       progress: { current: 0, duration: 0 },
@@ -185,6 +205,23 @@ export function getTencentViewHtml(
         vscode.postMessage({ command: command, payload: payload || {}, uuid: uuid });
       });
     }
+
+    function renderAuth() {
+      document.getElementById('authStatus').textContent = state.loggedIn
+        ? '已登录 · 可选高清画质'
+        : '未登录 · 登录后可选高清画质';
+      document.getElementById('loginBtn').hidden = state.loggedIn;
+      document.getElementById('logoutBtn').hidden = !state.loggedIn;
+    }
+    function applyAuthState(payload) {
+      state.loggedIn = !!payload.loggedIn;
+      renderAuth();
+      renderQuality();
+    }
+    function renderSound() {
+      document.getElementById('soundBtn').textContent = state.muted ? '声音：关' : '声音：开';
+    }
+
     window.addEventListener('message', function (event) {
       const msg = event.data || {};
       if (msg.uuid && pending.has(msg.uuid)) {
@@ -196,6 +233,7 @@ export function getTencentViewHtml(
       else if (msg.command === 'NEXT_EPISODE') nextEpisode();
       else if (msg.command === 'REFRESH') location.reload();
       else if (msg.command === 'BG_PROGRESS') updateProgress(msg.payload || {});
+      else if (msg.command === 'TX_AUTH_SYNC') applyAuthState(msg.payload || {});
     });
 
     function formatTime(sec) {
@@ -311,7 +349,7 @@ export function getTencentViewHtml(
       }
       sel.innerHTML = state.sortedSources.map(function (source, i) {
         const label = (source.resolutionName || source.resolution + 'P') +
-          (source.needLogin ? ' (需登录)' : '');
+          (source.needLogin && !state.loggedIn ? ' (需登录)' : '');
         return '<option value="' + i + '">' + esc(label) + '</option>';
       }).join('');
       const saved = state.sortedSources.findIndex(function (source) {
@@ -363,6 +401,35 @@ export function getTencentViewHtml(
 
     document.getElementById('bgToggleBtn').addEventListener('click', function () { void toggleBackground(); });
     document.getElementById('nextBtn').addEventListener('click', nextEpisode);
+    document.getElementById('soundBtn').addEventListener('click', async function () {
+      const next = !state.muted;
+      const res = await request('BG_MUTE', { muted: next });
+      if (!res.ok) { toast(res.msg || '声音切换失败'); return; }
+      state.muted = next;
+      renderSound();
+      toast(next ? '已静音' : '已开启声音');
+    });
+    document.getElementById('loginBtn').addEventListener('click', async function (e) {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = '登录中…';
+      toast('正在打开登录窗口，请选择「短信登录」');
+      const res = await request('TX_LOGIN', {});
+      btn.disabled = false;
+      btn.textContent = '手机号验证码登录';
+      if (!res.ok) { toast('登录未完成，可重试'); return; }
+      state.loggedIn = true;
+      renderAuth();
+      renderQuality();
+      toast('登录成功，已解锁高清画质');
+    });
+    document.getElementById('logoutBtn').addEventListener('click', async function () {
+      await request('TX_LOGOUT', {});
+      state.loggedIn = false;
+      renderAuth();
+      renderQuality();
+      toast('已退出登录');
+    });
     document.getElementById('qualitySel').addEventListener('change', async function (e) {
       const source = state.sortedSources[Number(e.target.value)];
       if (!source) { return; }
@@ -417,6 +484,8 @@ export function getTencentViewHtml(
 
     const savedCategory = Number(localStorage.getItem('ksn.category'));
     if (categories.some(function (c) { return c.id === savedCategory; })) { state.category = savedCategory; }
+    renderAuth();
+    renderSound();
     renderCats();
     loadList().then(async function () {
       const vodId = Number(localStorage.getItem('ksn.vodId'));

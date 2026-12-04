@@ -159,11 +159,9 @@ const RUNTIME = `
       veil.id = "tf-bg-veil";
       video = document.createElement("video");
       video.id = "tf-bg-video";
-      video.muted = true;
       video.loop = true;
       video.autoplay = true;
       video.playsInline = true;
-      video.setAttribute("muted", "");
       video.setAttribute("playsinline", "");
       video.setAttribute("disableremoteplayback", "");
       document.body.appendChild(veil);
@@ -182,7 +180,7 @@ const RUNTIME = `
   var attempt = 0;
   var hls = null;
   var curUrl = "";
-  var state = { url: "", title: "", opacity: 0.6, playing: true, visible: false };
+  var state = { url: "", title: "", opacity: 0.6, playing: true, visible: false, muted: false };
 
   function send(payload) {
     if (socket && socket.readyState === 1) {
@@ -221,7 +219,7 @@ const RUNTIME = `
     video.addEventListener("ended", function () {
       if (state.visible && state.playing) {
         try { video.currentTime = 0; } catch (e) {}
-        video.play().catch(function () {});
+        playVideo();
       }
     });
     video.addEventListener("playing", function () { report("playing"); reportProgress(true); });
@@ -265,15 +263,23 @@ const RUNTIME = `
     }
   }
 
+  function playVideo() {
+    video.play().catch(function (err) {
+      if (!state.muted && err && err.name === "NotAllowedError") {
+        report("error", "浏览器阻止了有声自动播放，请点击侧栏的静音按钮后再试");
+      }
+    });
+  }
   function apply(next) {
     state = next || state;
     if (!install()) { return; }
     var show = state.visible && !!state.url;
     if (state.url !== curUrl) { setSource(state.url); }
+    video.muted = !!state.muted;
     video.style.opacity = show ? String(state.opacity) : "0";
     veil.style.opacity = show ? "0.28" : "0";
     if (show && state.playing) {
-      video.play().catch(function () {});
+      playVideo();
     } else {
       video.pause();
     }
@@ -322,6 +328,7 @@ const RUNTIME = `
       state: state,
       opacity: video ? video.style.opacity : null,
       paused: video ? video.paused : null,
+      muted: video ? video.muted : null,
       readyState: video ? video.readyState : null,
       currentSrc: video ? String(video.currentSrc || "").slice(0, 160) : "",
       hls: !!hls,
@@ -381,7 +388,7 @@ const RUNTIME = `
   document.addEventListener("visibilitychange", function () {
     if (!state.visible || !video) { return; }
     if (document.hidden) { video.pause(); }
-    else if (state.playing) { video.play().catch(function () {}); }
+    else if (state.playing) { playVideo(); }
   });
 
   window.__TF_BG__ = {

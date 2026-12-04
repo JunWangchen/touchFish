@@ -22,6 +22,7 @@ const EMPTY_STATE: BgState = {
   opacity: 0.6,
   playing: true,
   visible: false,
+  muted: false,
 };
 
 export class BackgroundController {
@@ -263,6 +264,14 @@ export class BackgroundController {
     this.state.opacity = Math.min(1, Math.max(0.05, opacity));
     this.persist();
     this.bridge.send(this.state);
+  }
+
+  /** 静音开关；默认有声，用户可随时关闭 */
+  public setMuted(muted: boolean): void {
+    this.state.muted = !!muted;
+    this.persist();
+    this.bridge.send(this.state);
+    this.renderStatus();
   }
 
   public clear(): void {

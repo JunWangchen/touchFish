@@ -331,7 +331,8 @@ export default function DouyinApp() {
     try {
       const offset = isRefresh ? 0 : maxCursor;
       const searchId = isRefresh ? "" : searchIdRef.current;
-      const res = await request("DY_SEARCH", { keyword, offset, search_id: searchId });
+      // 抖音空结果会触发一次备用签名重试，30s 默认值偏紧，这里放宽到 60s
+      const res = await request("DY_SEARCH", { keyword, offset, search_id: searchId }, 60_000);
       // 关键词已变化或已有更新的请求，丢弃本次结果
       if (
         seq !== searchSeqRef.current ||
@@ -431,7 +432,9 @@ export default function DouyinApp() {
       } else if (activeTab === "live") {
         fetchLiveFeed(true);
       } else if (activeTab === "search") {
-        // 搜索页等待用户输入关键词，不自动请求
+        // webview 重建后恢复上次关键词时补一次搜索，避免「有关键词但没结果」
+        const restoredKeyword = searchKeywordRef.current.trim();
+        if (restoredKeyword) void fetchSearch(true);
       } else {
         fetchFavorites(true);
       }
@@ -790,6 +793,9 @@ export default function DouyinApp() {
             activeIndexRef.current = 0;
             setMaxCursor(0);
             setHasMore(true);
+            // 切 Tab 会作废旧请求，必须主动复位：被丢弃请求的 finally 因序号不匹配
+            // 不会复位 loading，否则全局 loading 永久为 true，所有 Tab 都无法再请求
+            setLoading(false);
             searchSeqRef.current += 1;
             searchIdRef.current = "";
             lastAutoPrefetchRef.current = "";
@@ -935,7 +941,10 @@ export default function DouyinApp() {
               placeholder="搜索抖音视频"
               allowClear
               enterButton={<SearchOutlined />}
-              onChange={(e) => setSearchKeyword(e.target.value)}
+              onChange={(e) => {
+                searchKeywordRef.current = e.target.value;
+                setSearchKeyword(e.target.value);
+              }}
               onSearch={handleSearch}
             />
           </div>
@@ -1222,7 +1231,7 @@ export default function DouyinApp() {
         footer={null}
         width={340}
         centered
-        maskClosable={!qrLoginLoading}
+        maskClosable
       >
         <div style={{ textAlign: "center", padding: "16px 0" }}>
           {qrLoginLoading ? (

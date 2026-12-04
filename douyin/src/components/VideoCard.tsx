@@ -459,7 +459,14 @@ export default function VideoCard({
   const requestPlay = useCallback(
     (reason: string) => {
       const el = videoRef.current;
-      if (!el || !mediaPlayUrl || !isActive || !shouldPlay) return;
+      if (!el || !mediaPlayUrl || !isActive || !shouldPlay) {
+        // 没有可用播放源时不要让缓冲蒙层一直盖住画面
+        if (!mediaPlayUrl) {
+          setIsVideoLoading(false);
+          setShowPlayOverlay(true);
+        }
+        return;
+      }
 
       const seq = ++playSeqRef.current;
       setIsVideoLoading(el.readyState < HTMLMediaElement.HAVE_CURRENT_DATA);
@@ -583,6 +590,13 @@ export default function VideoCard({
       setShowPlayOverlay(false);
     }
   }, [awemeId, playSource.awemeId]);
+
+  // 兜底：播放事件丢失或源异常时，缓冲蒙层可能永久停留并让全屏画面发灰
+  useEffect(() => {
+    if (!isVideoLoading) return;
+    const timer = setTimeout(() => setIsVideoLoading(false), 15_000);
+    return () => clearTimeout(timer);
+  }, [isVideoLoading, awemeId]);
 
   const handleQualityChange = (qualityId: string) => {
     if (qualityId === selectedQualityId) return;
