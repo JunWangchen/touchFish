@@ -67,6 +67,31 @@ a {
   }
 }
 
+// 悬浮球空间不足时横向展开；横向也不够时整体缩小
+.touchfish-float-group.float-compact {
+  gap: 4px !important;
+  min-width: 32px !important;
+  min-height: 32px !important;
+}
+
+.bilibili-app.float-compact {
+  .ant-float-btn {
+    width: 32px !important;
+    height: 32px !important;
+  }
+  .ant-float-btn-content {
+    min-height: 0 !important;
+    padding: 0 !important;
+  }
+  .ant-float-btn-icon {
+    width: 16px !important;
+    font-size: 16px !important;
+  }
+  .ant-float-btn-group-wrap {
+    right: 40px !important;
+  }
+}
+
 // 播放列表展开时的全屏阴影层，点击可关闭列表
 .bilibili-playlist-backdrop {
   position: fixed;

@@ -55,6 +55,8 @@ import type { BilibiliOwner } from "./types/bilibili";
 dayjs.locale("zh-cn");
 dayjs.extend(_relativeTime);
 
+type FloatLayout = "column" | "row" | "compact";
+
 function App() {
   useEffect(unlockSoftwareAudioOnInteraction, []);
 
@@ -119,6 +121,29 @@ function App() {
     clearList,
     liveTabsData,
   });
+
+  // 悬浮球布局：空间够就纵向，高度不够就横向，横向也不够就缩小
+  const [floatLayout, setFloatLayout] = useState<FloatLayout>("column");
+  const hasWatchlaterBall = activeKey === "watchlater" && list.length > 0;
+
+  useEffect(() => {
+    const updateLayout = () => {
+      const balls = hasWatchlaterBall ? 5 : 4;
+      const needed = 40 + balls * 48;
+      const availableHeight = window.innerHeight - 152 - 110;
+      const availableWidth = window.innerWidth - 48;
+      if (availableHeight >= needed) {
+        setFloatLayout("column");
+      } else if (availableWidth >= needed) {
+        setFloatLayout("row");
+      } else {
+        setFloatLayout("compact");
+      }
+    };
+    updateLayout();
+    window.addEventListener("resize", updateLayout);
+    return () => window.removeEventListener("resize", updateLayout);
+  }, [hasWatchlaterBall]);
 
   // 退出登录
   const handleLogout = useCallback(async () => {
@@ -198,7 +223,9 @@ function App() {
   }, []);
 
   return (
-    <div className={`bilibili-app ${isPlaylistOpen ? "playlist-open" : ""}`}>
+    <div
+      className={`bilibili-app ${isPlaylistOpen ? "playlist-open" : ""} float-${floatLayout}`}
+    >
       {isPlaylistOpen && (
         <div
           className="bilibili-playlist-backdrop"
@@ -364,6 +391,8 @@ function App() {
               setGroupOpen(open);
             }
           }}
+          placement={floatLayout === "column" ? "top" : "left"}
+          className={`touchfish-float-group float-${floatLayout}`}
           shape="circle"
           style={{ insetInlineEnd: 24, bottom: 152 }}
           icon={<AppstoreOutlined />}
