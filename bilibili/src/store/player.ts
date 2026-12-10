@@ -34,6 +34,7 @@ interface PlayerState {
   clearPlaylist: () => void;
   togglePlaylistOpen: () => void;
   setPlaylistOpen: (open: boolean) => void;
+  closePlaylist: () => void;
   closePlayer: () => void;
   toggleExpand: () => void;
   toggleDanmakuOpen: () => void;
@@ -140,6 +141,10 @@ export const usePlayerStore = create<PlayerState>()(
 
       setPlaylistOpen: (open) => set({ isPlaylistOpen: open }),
 
+      // 只关闭列表面板，播放器始终保持播放页
+      closePlaylist: () => set({ isPlaylistOpen: false }),
+
+      // 完全停止播放并收起面板；播放列表内容保留，直到用户主动清空
       closePlayer: () =>
         set({
           currentVideo: null,
@@ -244,15 +249,19 @@ export const usePlayerStore = create<PlayerState>()(
     {
       name: "bilibili-player-storage", // local storage key
       storage: createJSONStorage(() => localStorage), // use local storage
+      version: 2,
+      // 播放列表和当前视频只在本次会话有效，重启/重新打开面板后不应残留
       partialize: (state) => ({
-        // persist only these fields, NOT isPlaying or videoUrl
-        playlist: state.playlist,
-        currentVideo: state.currentVideo,
         isDanmakuOpen: state.isDanmakuOpen,
       }),
+      migrate: () => ({ isDanmakuOpen: true } as Partial<PlayerState>),
       merge: (persisted, current) => ({
         ...current,
         ...(persisted as Partial<PlayerState>),
+        playlist: [],
+        currentVideo: null,
+        videoUrl: null,
+        isPlaying: false,
         isPlaylistOpen: false,
         isExpanded: false,
       }),

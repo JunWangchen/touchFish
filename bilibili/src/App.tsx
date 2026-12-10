@@ -379,11 +379,7 @@ function App() {
             type={isPlaylistOpen ? "primary" : "default"}
             onClick={() => {
               const state = usePlayerStore.getState();
-              if (state.isPlaylistOpen) {
-                state.closePlayer();
-              } else {
-                state.setPlaylistOpen(true);
-              }
+              state.setPlaylistOpen(!state.isPlaylistOpen);
             }}
             icon={<UnorderedListOutlined style={{ color: "#00a1d6" }} />}
             tooltip={{ title: "播放列表", placement: "left" }}

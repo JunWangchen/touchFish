@@ -23,6 +23,7 @@ import {
   getBilibiliHeaders,
   getDanmaku,
   searchAll,
+  searchMediaFt,
   getUserVideos,
   getUserCard,
   modifyRelation,
@@ -37,6 +38,7 @@ import { CommandsType } from "../../types/commands";
 import { setConfigByKey, getConfigByKey } from "../core/config";
 import { BaseWebviewProvider, IncomingMessage } from "./baseWebviewProvider";
 import { showInfo } from "../utils/errorMessage";
+import { BilibiliMediaProxy } from "../api/bilibiliMediaProxy";
 
 interface UserInfo {
   mid: number;
@@ -48,6 +50,7 @@ interface UserInfo {
 export class BilibiliProvider extends BaseWebviewProvider {
   private pipPanel: WebviewPanel | null = null;
   private mainWebviewView: WebviewView | null = null;
+  private readonly mediaProxy: BilibiliMediaProxy;
 
   constructor(context: ExtensionContext) {
     super(context, {
@@ -58,6 +61,27 @@ export class BilibiliProvider extends BaseWebviewProvider {
       restoreCommand: "RESTORE_SCROLL_POSITION",
       saveCommand: "SAVE_SCROLL_POSITION",
     });
+    // B 站 CDN 校验 Referer，webview 里的 <video> 无法自带，统一走本地代理
+    this.mediaProxy = new BilibiliMediaProxy();
+    context.subscriptions.push(this.mediaProxy);
+  }
+
+  /** 把播放地址替换为本地代理地址，解决 CDN 防盗链 403 */
+  private async proxyPlayUrls(
+    payload: any,
+    referer = "https://www.bilibili.com/",
+  ) {
+    const durl = payload?.data?.durl;
+    if (!Array.isArray(durl)) return payload;
+    for (const item of durl) {
+      if (!item?.url) continue;
+      try {
+        item.url = await this.mediaProxy.createUrl(item.url, referer);
+      } catch (error: any) {
+        console.warn("[bilibili] 媒体代理创建失败:", error?.message || error);
+      }
+    }
+    return payload;
   }
 
   public override resolveWebviewView(webviewView: WebviewView) {
@@ -509,6 +533,7 @@ export class BilibiliProvider extends BaseWebviewProvider {
         if (res.data?.code !== 0) {
           showInfo(`获取直播流地址失败: ${res.data?.message || "未知错误"}`);
         }
+        await this.proxyPlayUrls(res.data, "https://live.bilibili.com/");
         webviewView.webview.postMessage({
           command: "BILIBILI_LIVE_PLAYURL_RESULT",
           payload: res.data,
@@ -654,6 +679,7 @@ export class BilibiliProvider extends BaseWebviewProvider {
       case "BILIBILI_PLAYURL": {
         const { bvid, cid } = payload || {};
         const res = await getPlayUrl(bvid, cid);
+        await this.proxyPlayUrls(res.data);
         webviewView.webview.postMessage({
           command: "BILIBILI_PLAYURL_RESULT",
           payload: res.data,
@@ -684,6 +710,12 @@ export class BilibiliProvider extends BaseWebviewProvider {
       case "BILIBILI_BANGUMI_PLAYURL": {
         const { bvid, cid, epId } = payload || {};
         const res = await getBangumiPlayUrl(bvid, cid, epId);
+        await this.proxyPlayUrls(
+          res.data,
+          epId
+            ? `https://www.bilibili.com/bangumi/play/ep${epId}`
+            : "https://www.bilibili.com/",
+        );
         webviewView.webview.postMessage({
           command: "BILIBILI_BANGUMI_PLAYURL_RESULT",
           payload: res.data,
@@ -762,6 +794,16 @@ export class BilibiliProvider extends BaseWebviewProvider {
         const res = await searchAll(keyword, page || 1);
         webviewView.webview.postMessage({
           command: "BILIBILI_SEARCH_RESULT",
+          payload: res.data,
+          uuid,
+        } as CommandsType<any>);
+        break;
+      }
+      case "BILIBILI_SEARCH_MEDIA_FT": {
+        const { keyword, page } = payload || {};
+        const res = await searchMediaFt(keyword, page || 1);
+        webviewView.webview.postMessage({
+          command: "BILIBILI_SEARCH_MEDIA_FT_RESULT",
           payload: res.data,
           uuid,
         } as CommandsType<any>);

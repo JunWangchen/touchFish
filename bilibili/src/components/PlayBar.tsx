@@ -298,8 +298,11 @@ const PlayBar: React.FC = () => {
             console.error("获取弹幕失败", error);
           }
         } else if (!isStaleRequest()) {
+          const detail = result?.message
+            ? `（${result.message}${result.code != null ? ` ${result.code}` : ""}）`
+            : "";
           handlePlaybackFailure(video, result, {
-            messageText: "视频播放失败，请稍后重试",
+            messageText: `视频播放失败，请稍后重试${detail}`,
           });
         }
       } catch (error) {
@@ -430,6 +433,7 @@ const PlayBar: React.FC = () => {
 
   const handleCloseClick = (e: React.MouseEvent) => {
     e.stopPropagation();
+    // 关闭播放列表即关闭整个播放页
     closePlayer();
   };
 
@@ -624,8 +628,8 @@ const PlayBar: React.FC = () => {
           )}
         </AnimatePresence>
 
-        {/* 选集面板 */}
-        {isPagesOpen && currentVideo && currentVideo.pages && currentVideo.pages.length > 1 && (
+        {/* 选集面板：打开播放列表时一起展示 */}
+        {(isPagesOpen || isPlaylistOpen) && currentVideo && currentVideo.pages && currentVideo.pages.length > 1 && (
           <div className="playbar-pages-panel">
             <div className="playbar-pages-header">
               <span className="playbar-pages-title">
@@ -744,13 +748,21 @@ const PlayBar: React.FC = () => {
                 )}
 
                 {!videoUrl && !isLoading && (
-                  <img
-                    className="playbar-video"
-                    src={currentVideo.pic}
-                    alt={currentVideo.title}
-                    referrerPolicy="no-referrer"
-                  />
+                  <div
+                    className="playbar-video playbar-video-poster"
+                    onClick={handlePlayPause}
+                    title="点击播放 / 重试"
+                    role="button"
+                    tabIndex={0}
+                  >
+                    <img
+                      src={currentVideo.pic}
+                      alt={currentVideo.title}
+                      referrerPolicy="no-referrer"
+                    />
+                  </div>
                 )}
+
               </div>
             ) : (
               <div className="playbar-video-loading">
@@ -838,6 +850,16 @@ const PlayBar: React.FC = () => {
               <OrderedListOutlined />
             </Button>
           )}
+
+          <Button
+            color="default"
+            variant="filled"
+            onClick={() => closePlayer()}
+            title="关闭播放页"
+            shape="circle"
+          >
+            <CloseOutlined />
+          </Button>
 
         </div>
       </div>

@@ -297,8 +297,8 @@ const VideoCard: React.FC<VideoCardProps> = ({
   };
 
   const playByCid = async (targetCid?: number) => {
-    // 直播：获取直播流地址并播放
-    if (item.duration === 0 && onGetLivePlayUrl) {
+    // 直播：获取直播流地址并播放（直播条目没有 bvid，避免搜索结果时长异常时被误判）
+    if (item.duration === 0 && !item.bvid && onGetLivePlayUrl) {
       setIsLoading(true);
       try {
         const result = await onGetLivePlayUrl(item.id);
@@ -349,6 +349,11 @@ const VideoCard: React.FC<VideoCardProps> = ({
         }
 
         setIsPlaying(true);
+      } else {
+        const detail = result?.message
+          ? `（${result.message}${result.code != null ? ` ${result.code}` : ""}）`
+          : "";
+        message.error(`视频播放失败，请稍后重试${detail}`);
       }
     } finally {
       setIsLoading(false);
@@ -357,9 +362,8 @@ const VideoCard: React.FC<VideoCardProps> = ({
 
   const handlePlayClick = (e: React.MouseEvent, targetCid?: number) => {
     e.stopPropagation();
+    // 不再和播放请求并发拉取详情：两个 getVideoInfo 同时发出会触发 B 站 412
     void playByCid(targetCid);
-    // 搜索结果没有 cid / 分P / 合集信息，起播时补一次详情
-    void prefetchSeason();
   };
 
   const handleArtInstance = (art: Artplayer) => {
@@ -447,7 +451,7 @@ const VideoCard: React.FC<VideoCardProps> = ({
                 bvid={item.bvid}
                 cid={audioCid}
                 danmakuData={danmakuData}
-                isLive={item.duration === 0}
+                isLive={item.duration === 0 && !item.bvid}
                 autoSize={false}
                 progress={selectedCid === item.cid ? item.progress : undefined}
                 getInstance={handleArtInstance}

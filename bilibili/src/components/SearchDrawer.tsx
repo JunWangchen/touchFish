@@ -62,7 +62,8 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
   const [bangumiResults, setBangumiResults] = useState<
     BilibiliBangumiSearchItem[]
   >([]);
-  const { searchBilibili, addToWatchLater } = useBilibiliAction();
+  const { searchBilibili, searchMediaFt, addToWatchLater } =
+    useBilibiliAction();
 
   const handleSearch = useCallback(
     async ({ keyword }: { keyword: string }) => {
@@ -96,24 +97,54 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
           if (videoRes?.data && Array.isArray(videoRes.data)) {
             setSearchResults(videoRes.data as BilibiliSearchVideoItem[]);
           }
+        }
 
-          // 提取番剧结果
+        // 番剧 + 影视：聚合接口常常只给 media_bangumi，真人剧需要单独补 media_ft
+        const bangumiList: BilibiliBangumiSearchItem[] = [];
+        if (result.code === 0 && result.data?.result) {
           const bangumiRes = result.data.result.find(
             (item) => item.result_type === "media_bangumi"
           );
           if (bangumiRes?.data && Array.isArray(bangumiRes.data)) {
-            setBangumiResults(
-              bangumiRes.data as BilibiliBangumiSearchItem[]
+            bangumiList.push(
+              ...(bangumiRes.data as BilibiliBangumiSearchItem[])
             );
           }
+          const ftRes = result.data.result.find(
+            (item) => item.result_type === "media_ft"
+          );
+          if (ftRes?.data && Array.isArray(ftRes.data)) {
+            bangumiList.push(...(ftRes.data as BilibiliBangumiSearchItem[]));
+          }
         }
+
+        try {
+          const ftResult = await searchMediaFt(trimmed);
+          const ftData = ftResult?.data?.result;
+          if (ftResult?.code === 0 && Array.isArray(ftData)) {
+            bangumiList.push(...(ftData as BilibiliBangumiSearchItem[]));
+          }
+        } catch (error) {
+          console.error("影视搜索失败:", error);
+        }
+
+        // 按 season/media 去重，避免番剧与影视重复展示
+        const seen = new Set<string | number>();
+        setBangumiResults(
+          bangumiList.filter((item) => {
+            const key = item.season_id || item.media_id || item.title;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          })
+        );
       } catch (error) {
         console.error("Search failed:", error);
       } finally {
         setLoading(false);
       }
     },
-    [searchBilibili]
+    [searchBilibili, searchMediaFt]
   );
 
   const closeFunc = useCallback(() => {
@@ -160,10 +191,14 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
     };
   };
 
-  // 将番剧搜索结果转换为 BangumiCard 需要的格式
+  // 将番剧/影视搜索结果转换为 BangumiCard 需要的格式
   const convertBangumiToListItem = (item: BilibiliBangumiSearchItem) => {
     const seasonId = item.season_id || item.media_id || 0;
-    const pic = item.pic || "";
+    const raw = item as BilibiliBangumiSearchItem & {
+      cover?: string;
+      season_type_name?: string;
+    };
+    const pic = item.pic || raw.cover || "";
     return {
       id: seasonId,
       bvid: "",
@@ -176,7 +211,9 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
       owner: { mid: 0, name: item.styles || "番剧", face: "" },
       stat: { view: 0, like: 0, danmaku: 0 },
       is_followed: 0,
-      pub_time: item.ep_count ? `共 ${item.ep_count} 话` : "番剧",
+      pub_time:
+        raw.season_type_name ||
+        (item.ep_count ? `共 ${item.ep_count} 话` : "番剧"),
       is_bangumi: true,
       bangumi_season_id: seasonId,
     };
@@ -384,7 +421,7 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
           {bangumiResults.length > 0 && (
             <>
               <Divider orientation="left" plain>
-                番剧
+                番剧 / 影视
               </Divider>
               <List
                 dataSource={bangumiResults}

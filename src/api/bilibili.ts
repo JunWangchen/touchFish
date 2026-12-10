@@ -735,15 +735,97 @@ export const getPlayUrl = async (bvid: string, cid: number) => {
       }
     }
 
-    const url = `https://api.bilibili.com/x/player/wbi/playurl?bvid=${bvid}&cid=${finalCid}&qn=112&platform=html5&high_quality=1`;
-    console.log("获取视频播放链接", url);
-    const response = await axios.get(url, {
-      headers: await getBilibiliHeaders(),
-    });
-    if (response.data?.data) {
+    const requestPlayUrl = async (target: string, refreshBuvid = false) =>
+      axios.get(target, {
+        headers: await getBilibiliHeaders({}, { refreshBuvid }),
+      });
+
+    const requestWithRetry = async (target: string) => {
+      try {
+        return await requestPlayUrl(target);
+      } catch (error: any) {
+        // B 站风控返回 412 时，换一份访客指纹退避重试一次
+        if (error?.response?.status !== 412) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        return requestPlayUrl(target, true);
+      }
+    };
+
+    // 不同视频对 platform 的兼容性不同：
+    // - html5 能返回移动端直链，但部分官方/特殊视频会直接返回 -404「啥都木有」
+    // - web + fnval=0 稳定返回 durl（完整音视频 mp4）
+    const tryAllCandidates = async (targetCid: number) => {
+      const candidates = [
+        `https://api.bilibili.com/x/player/wbi/playurl?bvid=${bvid}&cid=${targetCid}&qn=112&platform=html5&high_quality=1`,
+        `https://api.bilibili.com/x/player/wbi/playurl?bvid=${bvid}&cid=${targetCid}&qn=112&fnval=0&fnver=0&fourk=1&platform=web`,
+      ];
+
+      let lastResponse: any = null;
+      for (const target of candidates) {
+        console.log("获取视频播放链接", target);
+        let response;
+        try {
+          response = await requestWithRetry(target);
+        } catch (error: any) {
+          console.warn("播放地址请求失败:", target, error?.message);
+          lastResponse = {
+            data: { code: -1, message: error?.message || "请求播放地址失败", data: null },
+          };
+          continue;
+        }
+
+        const payload = response.data;
+        console.log(
+          "播放地址返回:",
+          target.includes("platform=web") ? "web" : "html5",
+          "code=",
+          payload?.code,
+          "message=",
+          payload?.message,
+          "durl=",
+          payload?.data?.durl?.length ?? 0,
+        );
+
+        if (payload?.data?.code === -412 || payload?.code === -412) {
+          await new Promise((resolve) => setTimeout(resolve, 800));
+          const retried = await requestPlayUrl(target, true);
+          if (retried.data?.data?.durl?.[0]?.url) {
+            response = retried;
+          }
+        }
+
+        if (response.data?.data?.durl?.[0]?.url) {
+          return response;
+        }
+        lastResponse = response;
+      }
+      return lastResponse;
+    };
+
+    let response = await tryAllCandidates(finalCid);
+
+    // 列表里的 cid 可能过期（合集/分P 改版），用最新视频详情再试一次
+    if (!response?.data?.data?.durl?.[0]?.url && /^BV/i.test(bvid)) {
+      const infoRes = await getVideoInfo(bvid);
+      const freshCid = infoRes.data?.data?.cid;
+      if (freshCid && freshCid !== finalCid) {
+        console.log("播放失败，使用最新 cid 重试:", freshCid);
+        const retried = await tryAllCandidates(freshCid);
+        if (retried?.data?.data?.durl?.[0]?.url) {
+          finalCid = freshCid;
+          response = retried;
+        }
+      }
+    }
+
+    if (response?.data?.data) {
       response.data.data.cid = finalCid;
     }
-    return response;
+    return (
+      response ?? {
+        data: { code: -1, message: "获取视频播放链接失败", data: null },
+      }
+    );
   } catch (error: any) {
     showError(`获取视频播放链接失败: ${error.message}`);
     return {
@@ -873,9 +955,18 @@ export const delWatchLater = async (avid: string, csrf: string) => {
 export const getVideoInfo = async (bvid: string) => {
   try {
     const url = `https://api.bilibili.com/x/web-interface/view?bvid=${bvid}`;
-    return await axios.get(url, {
-      headers: await getBilibiliHeaders(),
-    });
+    const request = async (refreshBuvid = false) =>
+      axios.get(url, {
+        headers: await getBilibiliHeaders({}, { refreshBuvid }),
+      });
+    try {
+      return await request();
+    } catch (error: any) {
+      // 搜索结果播放时会立刻补全 cid，容易触发 412，换指纹重试一次
+      if (error?.response?.status !== 412) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      return await request(true);
+    }
   } catch (error: any) {
     showError(`获取视频详情失败: ${error.message}`);
     return {
@@ -985,6 +1076,44 @@ export const searchAll = async (keyword: string, page: number = 1) => {
 };
 
 /**
+ * 搜索影视（真人剧/电影等）
+ * 聚合搜索只返回番剧时，单独补一次 media_ft
+ * https://api.bilibili.com/x/web-interface/search/type
+ */
+export const searchMediaFt = async (keyword: string, page: number = 1) => {
+  try {
+    const request = async (refreshBuvid = false) =>
+      axios.get("https://api.bilibili.com/x/web-interface/search/type", {
+        params: {
+          search_type: "media_ft",
+          keyword,
+          page,
+        },
+        headers: await getBilibiliHeaders({}, { refreshBuvid }),
+      });
+
+    let response;
+    try {
+      response = await request();
+    } catch (error: any) {
+      if (error?.response?.status !== 412) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      response = await request(true);
+    }
+    return response;
+  } catch (error: any) {
+    showError(`搜索影视失败: ${error.message}`);
+    return {
+      data: {
+        code: -1,
+        message: error.message,
+        data: { result: [] },
+      },
+    };
+  }
+};
+
+/**
  * 获取番剧推荐列表
  * https://api.bilibili.com/pgc/season/index/result
  */
@@ -1063,25 +1192,35 @@ export const getBangumiPlayUrl = async (
   epId?: number,
 ) => {
   try {
-    const response = await axios.get(
-      "https://api.bilibili.com/pgc/player/web/playurl",
-      {
-        params: {
-          bvid,
-          cid,
-          ep_id: epId,
-          qn: 64,
-          fnval: 0,
-          fourk: 0,
-          platform: "web",
-        },
-        headers: await getBilibiliHeaders({
-          Referer: epId
-            ? `https://www.bilibili.com/bangumi/play/ep${epId}`
-            : "https://www.bilibili.com/",
-        }),
-      },
-    );
+    const referer = epId
+      ? `https://www.bilibili.com/bangumi/play/ep${epId}`
+      : "https://www.bilibili.com/";
+    const params = {
+      // 部分番剧分集没有 bvid，只传 cid + ep_id 即可
+      ...(bvid ? { bvid } : {}),
+      cid,
+      ep_id: epId,
+      qn: 64,
+      fnval: 0,
+      fourk: 0,
+      platform: "web",
+    };
+
+    const requestPlayUrl = async (refreshBuvid = false) =>
+      axios.get("https://api.bilibili.com/pgc/player/web/playurl", {
+        params,
+        headers: await getBilibiliHeaders({ Referer: referer }, { refreshBuvid }),
+      });
+
+    let response;
+    try {
+      response = await requestPlayUrl();
+    } catch (error: any) {
+      if (error?.response?.status !== 412) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      response = await requestPlayUrl(true);
+    }
+
     const payload = response.data?.result || response.data?.data;
     if (payload) {
       payload.cid = cid;

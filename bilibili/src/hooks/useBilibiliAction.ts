@@ -539,6 +539,14 @@ const useBilibiliAction = () => {
     [apiClient],
   );
 
+  // 搜索影视（真人剧/电影）
+  const searchMediaFt = useCallback(
+    async (keyword: string, page: number = 1) => {
+      return await apiClient.searchMediaFt(keyword, page);
+    },
+    [apiClient],
+  );
+
   // 获取用户上传的视频列表
   const getUserVideos = useCallback(
     async (mid: number, page: number = 1) => {
@@ -592,6 +600,7 @@ const useBilibiliAction = () => {
     delFromWatchLater,
     getDanmaku,
     searchBilibili,
+    searchMediaFt,
     getUserVideos,
     getUserCard,
     modifyRelation,

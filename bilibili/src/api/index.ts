@@ -223,6 +223,11 @@ export class BilibiliApi {
     );
   }
 
+  // 搜索影视（真人剧/电影）
+  searchMediaFt(keyword: string, page: number = 1) {
+    return this.request<any>("BILIBILI_SEARCH_MEDIA_FT", { keyword, page });
+  }
+
   // 获取用户上传的视频列表
   getUserVideos(mid: number, page: number = 1) {
     return this.request<BilibiliUserVideosResponse>(

@@ -89,6 +89,11 @@ export function getWebviewHtml(options: WebviewHtmlOptions): string {
       html = html.replace("<head>", `<head>\n${cspMeta}`);
     }
 
+    // 与开发模式保持一致，避免把 vscode-webview 的 source 作为 Referer 发给媒体 CDN
+    if (!html.includes('name="referrer"')) {
+      html = html.replace("</head>", '<meta name="referrer" content="no-referrer" /></head>');
+    }
+
     // Inject config script
     html = html.replace("</head>", `<script>${configScript}</script></head>`);
 
