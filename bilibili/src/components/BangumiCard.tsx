@@ -93,9 +93,19 @@ const BangumiCard: React.FC<BangumiCardProps> = ({ item }) => {
 
   const playFrom = (index: number) => {
     if (episodes.length === 0) return;
-    replacePlaylistAndPlay(episodes);
+    // 分集映射成分P选集，播放器里可直接切换，与普通视频分P一致
+    const pages = episodes.map((episode, i) => ({
+      cid: episode.cid,
+      page: i + 1,
+      part: episode.title,
+      duration: episode.duration,
+      bvid: episode.bvid,
+      ep_id: episode.bangumi_ep_id,
+    }));
+    const list = episodes.map((episode) => ({ ...episode, pages }));
+    replacePlaylistAndPlay(list);
     if (index > 0) {
-      setCurrentVideo(episodes[index]);
+      setCurrentVideo(list[index]);
     }
     message.success(
       index > 0

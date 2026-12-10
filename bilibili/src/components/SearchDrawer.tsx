@@ -21,8 +21,10 @@ import type {
   BilibiliOwner,
   BilibiliSearchUserItem,
   BilibiliBangumiSearchItem,
+  BilibiliListItem,
 } from "../types/bilibili";
 import useBilibiliAction from "../hooks/useBilibiliAction";
+import { usePlayerStore } from "../store/player";
 import VideoCard from "./VideoCard";
 import BangumiCard from "./BangumiCard";
 
@@ -64,6 +66,7 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
   >([]);
   const { searchBilibili, searchMediaFt, addToWatchLater } =
     useBilibiliAction();
+  const { addToPlaylist, setCurrentVideo, setPlaylistOpen } = usePlayerStore();
 
   const handleSearch = useCallback(
     async ({ keyword }: { keyword: string }) => {
@@ -155,6 +158,18 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
     setBangumiResults([]);
     setLoading(false);
   }, [form, onClose]);
+
+  // 搜索结果点击播放：加入播放列表、开始播放并关闭搜索页
+  const handlePlayFromSearch = useCallback(
+    (video: BilibiliListItem) => {
+      addToPlaylist(video);
+      setCurrentVideo(video);
+      // 搜索起播不自动弹出列表，直接进入播放页
+      setPlaylistOpen(false);
+      closeFunc();
+    },
+    [addToPlaylist, setCurrentVideo, setPlaylistOpen, closeFunc]
+  );
 
   // 将搜索结果转换为 VideoCard 需要的格式
   const convertToListItem = (item: BilibiliSearchVideoItem) => {
@@ -459,6 +474,7 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
                   onGetDanmaku={onGetDanmaku}
                   onAddToWatchLater={addToWatchLater}
                   onUserClick={onUserClick}
+                  onPlayClick={handlePlayFromSearch}
                 />
               </motion.div>
             )}

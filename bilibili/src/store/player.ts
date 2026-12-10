@@ -183,6 +183,8 @@ export const usePlayerStore = create<PlayerState>()(
                 ...currentVideo,
                 cid: nextP.cid,
                 progress: 0,
+                ...(nextP.bvid ? { bvid: nextP.bvid } : {}),
+                ...(nextP.ep_id ? { bangumi_ep_id: nextP.ep_id } : {}),
               },
               isPlaying: true,
             });
@@ -226,6 +228,8 @@ export const usePlayerStore = create<PlayerState>()(
                 ...currentVideo,
                 cid: prevP.cid,
                 progress: 0,
+                ...(prevP.bvid ? { bvid: prevP.bvid } : {}),
+                ...(prevP.ep_id ? { bangumi_ep_id: prevP.ep_id } : {}),
               },
               isPlaying: true,
             });

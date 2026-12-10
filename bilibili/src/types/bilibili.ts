@@ -200,6 +200,9 @@ export interface BilibiliVideoPage {
   page: number;
   part: string;
   duration: number;
+  // 番剧/影视分集：切换时需要用对应的 bvid / ep_id 请求 PGC 播放地址
+  bvid?: string;
+  ep_id?: number;
 }
 
 // 合集（ugc_season）中的单集

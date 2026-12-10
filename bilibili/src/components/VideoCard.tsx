@@ -44,6 +44,8 @@ export interface VideoCardProps {
   onGetDanmaku?: (cid: number) => Promise<BilibiliDanmakuResponse>;
   onError?: (message: string) => void;
   onUserClick?: (owner: BilibiliListItem["owner"]) => void;
+  // 自定义点击播放行为（例如搜索结果：加入播放列表并关闭搜索页）
+  onPlayClick?: (video: BilibiliListItem) => void;
 }
 
 // 格式化播放量
@@ -81,6 +83,7 @@ const VideoCard: React.FC<VideoCardProps> = ({
   onGetLivePlayUrl,
   onGetDanmaku,
   onUserClick,
+  onPlayClick,
 }) => {
   const { message } = App.useApp();
   const { addToPlaylist, replacePlaylistAndPlay, setCurrentVideo } =
@@ -362,6 +365,15 @@ const VideoCard: React.FC<VideoCardProps> = ({
 
   const handlePlayClick = (e: React.MouseEvent, targetCid?: number) => {
     e.stopPropagation();
+    if (onPlayClick) {
+      onPlayClick({
+        ...item,
+        cid: targetCid || selectedCid || item.cid || 0,
+        pages: pages.length > 0 ? pages : item.pages,
+        ugc_season: season || item.ugc_season,
+      });
+      return;
+    }
     // 不再和播放请求并发拉取详情：两个 getVideoInfo 同时发出会触发 B 站 412
     void playByCid(targetCid);
   };

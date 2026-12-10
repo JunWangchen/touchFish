@@ -415,6 +415,8 @@ const PlayBar: React.FC = () => {
           ...playingVideo,
           cid: nextP.cid,
           progress: 0,
+          ...(nextP.bvid ? { bvid: nextP.bvid } : {}),
+          ...(nextP.ep_id ? { bangumi_ep_id: nextP.ep_id } : {}),
         });
         return;
       }
@@ -634,7 +636,10 @@ const PlayBar: React.FC = () => {
             <div className="playbar-pages-header">
               <span className="playbar-pages-title">
                 选集 ({currentVideo.pages.length})
-                {currentP && ` · 当前 P${currentP.page}`}
+                {currentP &&
+                  (currentVideo.is_bangumi
+                    ? ` · 第 ${currentP.page} 集`
+                    : ` · 当前 P${currentP.page}`)}
               </span>
               <span
                 style={{ cursor: "pointer", marginLeft: "auto", padding: "0 4px" }}
@@ -645,20 +650,28 @@ const PlayBar: React.FC = () => {
               </span>
             </div>
             <div className="playbar-pages-content">
-              {currentVideo.pages.map((page) => (
+              {currentVideo.pages.map((page, index) => (
                 <div
-                  key={page.cid}
+                  key={`${page.cid}-${index}`}
                   className={`playbar-page-item ${currentVideo.cid === page.cid ? "active" : ""}`}
                   onClick={() => {
                     setCurrentVideo({
                       ...currentVideo,
                       cid: page.cid,
                       progress: 0,
+                      // 番剧/影视分集需要同步 bvid 与 ep_id，才能请求对应剧集的播放地址
+                      ...(page.bvid ? { bvid: page.bvid } : {}),
+                      ...(page.ep_id ? { bangumi_ep_id: page.ep_id } : {}),
+                      ...(currentVideo.is_bangumi && page.part
+                        ? { title: page.part }
+                        : {}),
                     });
                   }}
                   title={page.part}
                 >
-                  <span className="page-num">P{page.page}</span>
+                  <span className="page-num">
+                    {currentVideo.is_bangumi ? index + 1 : `P${page.page}`}
+                  </span>
                   <span className="page-part" title={page.part}>{page.part}</span>
                 </div>
               ))}
@@ -844,7 +857,11 @@ const PlayBar: React.FC = () => {
                 setIsPagesOpen((open) => !open);
                 setIsSeasonOpen(false);
               }}
-              title={`分P选集 (${currentP ? `P${currentP.page}` : ""}/${currentVideo?.pages?.length || 0})`}
+              title={
+                currentVideo?.is_bangumi
+                  ? `选集 (${currentP?.page || 1}/${currentVideo?.pages?.length || 0})`
+                  : `分P选集 (${currentP ? `P${currentP.page}` : ""}/${currentVideo?.pages?.length || 0})`
+              }
               shape="circle"
             >
               <OrderedListOutlined />
