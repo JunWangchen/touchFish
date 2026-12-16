@@ -66,7 +66,7 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
   >([]);
   const { searchBilibili, searchMediaFt, addToWatchLater } =
     useBilibiliAction();
-  const { addToPlaylist, setCurrentVideo, setPlaylistOpen } = usePlayerStore();
+  const { addToPlaylist, setCurrentVideo } = usePlayerStore();
 
   const handleSearch = useCallback(
     async ({ keyword }: { keyword: string }) => {
@@ -159,16 +159,14 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
     setLoading(false);
   }, [form, onClose]);
 
-  // 搜索结果点击播放：加入播放列表、开始播放并关闭搜索页
+  // 搜索结果点击播放：加入播放列表、开始播放并进入播放列表播放页
   const handlePlayFromSearch = useCallback(
     (video: BilibiliListItem) => {
       addToPlaylist(video);
       setCurrentVideo(video);
-      // 搜索起播不自动弹出列表，直接进入播放页
-      setPlaylistOpen(false);
       closeFunc();
     },
-    [addToPlaylist, setCurrentVideo, setPlaylistOpen, closeFunc]
+    [addToPlaylist, setCurrentVideo, closeFunc]
   );
 
   // 将搜索结果转换为 VideoCard 需要的格式

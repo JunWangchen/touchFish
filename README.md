@@ -101,6 +101,43 @@ https://github.com/user-attachments/assets/9e7ca4b3-e428-4ebf-abed-bbb6bb04530f
 
 或者，[直接访问 编辑器 Marketplace](https://marketplace.visualstudio.com/items?itemName=ylw.touchfish)。
 
+## 🧑‍💻 本地开发（编译与运行）
+
+> 环境要求：Node.js ≥ 18、pnpm（`npm i -g pnpm`）。首次拉取代码后先执行 `pnpm install` 安装依赖。
+
+### 一键编译（推荐）
+
+```bash
+# 1. 编译改动的 Webview 子包（以 bilibili 为例，改哪个编哪个）
+pnpm --filter bilibili build
+
+# 2. 编译扩展主进程（webpack 生产模式，产物 dist/extension.js）
+pnpm package
+
+# 3. 打包生成 vsix 安装包
+pnpm build
+```
+
+打包产物为根目录下的 `touchfish-<version>.vsix`。
+
+### 运行 / 调试
+
+| 方式 | 命令 | 说明 |
+| --- | --- | --- |
+| 调试运行（推荐） | 在 编辑器 中按 `F5`，选择 `Run Extension` | 会先执行 `watch` 任务，再打开一个加载了本插件的扩展开发宿主窗口 |
+| 安装运行 | `code --install-extension .\touchfish-17.22.3.vsix --force` | 安装到当前 编辑器，安装后 `Ctrl+Shift+P` → `Reload Window` 生效 |
+| 同步到已安装扩展 | `pnpm sync-ext` | 仅同步 `dist/extension.js` 与 `xiaoyuzhou/dist`，Webview 改动仍需走上面的打包安装流程 |
+
+### 其他常用命令
+
+```bash
+pnpm build-webviews   # 一次性编译全部 Webview 子包（bilibili / 知乎 / 微博 / 小红书 / 音乐 / 抖音 等）
+pnpm dev              # 全部 Webview 子包进入 watch 开发模式
+pnpm compile          # 扩展主进程开发模式编译（不压缩）
+pnpm watch            # 扩展主进程 watch 编译
+pnpm lint             # ESLint 检查 src
+```
+
 ## ⚙️ 配置与使用
 
 ### 快捷配置 Cookie / Token

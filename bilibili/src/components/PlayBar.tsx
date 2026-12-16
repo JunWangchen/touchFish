@@ -630,8 +630,8 @@ const PlayBar: React.FC = () => {
           )}
         </AnimatePresence>
 
-        {/* 选集面板：打开播放列表时一起展示 */}
-        {(isPagesOpen || isPlaylistOpen) && currentVideo && currentVideo.pages && currentVideo.pages.length > 1 && (
+        {/* 选集面板：由分P按钮 / 面板关闭按钮单独控制显隐 */}
+        {isPagesOpen && currentVideo && currentVideo.pages && currentVideo.pages.length > 1 && (
           <div className="playbar-pages-panel">
             <div className="playbar-pages-header">
               <span className="playbar-pages-title">
