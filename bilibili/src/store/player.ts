@@ -16,8 +16,6 @@ interface PlayerState {
   playlist: BilibiliListItem[];
   // 播放列表是否展开
   isPlaylistOpen: boolean;
-  // 选集面板是否展开（分P / 合集）
-  isEpisodesOpen: boolean;
   // 弹幕是否打开
   isDanmakuOpen: boolean;
 
@@ -34,9 +32,6 @@ interface PlayerState {
   togglePlaylistOpen: () => void;
   setPlaylistOpen: (open: boolean) => void;
   closePlaylist: () => void;
-  toggleEpisodesOpen: () => void;
-  setEpisodesOpen: (open: boolean) => void;
-  closePanels: () => void;
   closePlayer: () => void;
   toggleDanmakuOpen: () => void;
   playNext: () => void;
@@ -51,7 +46,6 @@ export const usePlayerStore = create<PlayerState>()(
       isPlaying: false,
       playlist: [],
       isPlaylistOpen: false,
-      isEpisodesOpen: false,
       isDanmakuOpen: true,
 
       setCurrentVideo: (video) =>
@@ -89,7 +83,6 @@ export const usePlayerStore = create<PlayerState>()(
               currentVideo: null,
               isPlaying: false,
               isPlaylistOpen: false,
-              isEpisodesOpen: false,
               videoUrl: null,
             };
           }
@@ -117,7 +110,6 @@ export const usePlayerStore = create<PlayerState>()(
           currentVideo: null,
           isPlaying: false,
           isPlaylistOpen: false,
-          isEpisodesOpen: false,
           videoUrl: null,
         }),
 
@@ -131,17 +123,6 @@ export const usePlayerStore = create<PlayerState>()(
       // 只关闭列表面板，播放器始终保持播放页
       closePlaylist: () => set({ isPlaylistOpen: false }),
 
-      toggleEpisodesOpen: () =>
-        set((state) => ({
-          isEpisodesOpen: !state.isEpisodesOpen,
-        })),
-
-      setEpisodesOpen: (open) => set({ isEpisodesOpen: open }),
-
-      // 收起所有覆盖在页面上的面板（播放列表 + 选集），不影响当前播放
-      closePanels: () =>
-        set({ isPlaylistOpen: false, isEpisodesOpen: false }),
-
       // 完全停止播放并收起面板；播放列表内容保留，直到用户主动清空
       closePlayer: () =>
         set({
@@ -149,7 +130,6 @@ export const usePlayerStore = create<PlayerState>()(
           isPlaying: false,
           videoUrl: null,
           isPlaylistOpen: false,
-          isEpisodesOpen: false,
         }),
 
       toggleDanmakuOpen: () =>
@@ -259,7 +239,6 @@ export const usePlayerStore = create<PlayerState>()(
         videoUrl: null,
         isPlaying: false,
         isPlaylistOpen: false,
-        isEpisodesOpen: false,
       }),
     },
   ),

@@ -33,14 +33,11 @@ const PlayBar: React.FC = () => {
     isPlaying,
     playlist,
     isPlaylistOpen,
-    isEpisodesOpen,
     isDanmakuOpen,
     togglePlay,
     closePlayer,
     closePlaylist,
     togglePlaylistOpen,
-    toggleEpisodesOpen,
-    setEpisodesOpen,
     toggleDanmakuOpen,
     setCurrentVideo,
     setVideoUrl,
@@ -49,6 +46,8 @@ const PlayBar: React.FC = () => {
     clearPlaylist,
     playNext,
   } = usePlayerStore();
+
+  const [isEpisodesOpen, setIsEpisodesOpen] = React.useState(false);
 
   const currentP = useMemo(() => {
     if (!currentVideo?.pages || currentVideo.pages.length <= 1) return null;
@@ -83,20 +82,20 @@ const PlayBar: React.FC = () => {
   // 播放列表打开时默认展开选集面板，但允许用户单独关闭
   useEffect(() => {
     if (!hasEpisodes) {
-      setEpisodesOpen(false);
+      setIsEpisodesOpen(false);
       return;
     }
     if (isPlaylistOpen) {
-      setEpisodesOpen(true);
+      setIsEpisodesOpen(true);
     }
-  }, [isPlaylistOpen, hasEpisodes, currentVideo?.id, setEpisodesOpen]);
+  }, [isPlaylistOpen, hasEpisodes, currentVideo?.id]);
 
   // 播放器关闭后重置面板状态，避免下次播放时残留展开
   useEffect(() => {
     if (!currentVideo) {
-      setEpisodesOpen(false);
+      setIsEpisodesOpen(false);
     }
-  }, [currentVideo, setEpisodesOpen]);
+  }, [currentVideo]);
 
   // 从选集面板选择某一集：只播放选中的这一集，不改变播放列表
   const handlePlaySeasonEpisode = (index: number) => {
@@ -679,7 +678,7 @@ const PlayBar: React.FC = () => {
               </span>
               <span
                 style={{ cursor: "pointer", marginLeft: "auto", padding: "0 4px" }}
-                onClick={() => setEpisodesOpen(false)}
+                onClick={() => setIsEpisodesOpen(false)}
                 title="关闭选集面板"
               >
                 <CloseOutlined />
@@ -878,7 +877,7 @@ const PlayBar: React.FC = () => {
             <Button
               color={isEpisodesOpen ? "primary" : "default"}
               variant="filled"
-              onClick={toggleEpisodesOpen}
+              onClick={() => setIsEpisodesOpen((open) => !open)}
               title={
                 isEpisodesOpen
                   ? "隐藏选集"
