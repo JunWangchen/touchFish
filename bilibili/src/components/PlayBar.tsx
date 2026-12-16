@@ -4,6 +4,7 @@
 import React, { useRef, useEffect, useMemo, useCallback } from "react";
 import {
   OrderedListOutlined,
+  PlaySquareOutlined,
   UnorderedListOutlined,
   CloseOutlined,
   DeleteOutlined,
@@ -12,8 +13,8 @@ import {
   CaretRightOutlined,
   PlayCircleFilled,
   CommentOutlined,
-  PlaySquareOutlined,
 } from "@ant-design/icons";
+import type { BilibiliListItem } from "../types/bilibili";
 import { usePlayerStore } from "../store/player";
 import { useRequest } from "../hooks/useRequest";
 import { BilibiliApi } from "../api";
@@ -32,11 +33,14 @@ const PlayBar: React.FC = () => {
     isPlaying,
     playlist,
     isPlaylistOpen,
+    isEpisodesOpen,
     isDanmakuOpen,
     togglePlay,
     closePlayer,
     closePlaylist,
     togglePlaylistOpen,
+    toggleEpisodesOpen,
+    setEpisodesOpen,
     toggleDanmakuOpen,
     setCurrentVideo,
     setVideoUrl,
@@ -45,9 +49,6 @@ const PlayBar: React.FC = () => {
     clearPlaylist,
     playNext,
   } = usePlayerStore();
-
-  const [isPagesOpen, setIsPagesOpen] = React.useState(false);
-  const [isSeasonOpen, setIsSeasonOpen] = React.useState(false);
 
   const currentP = useMemo(() => {
     if (!currentVideo?.pages || currentVideo.pages.length <= 1) return null;
@@ -59,21 +60,6 @@ const PlayBar: React.FC = () => {
 
   const hasPages = Boolean(currentVideo?.pages && currentVideo.pages.length > 1);
 
-  // 播放列表打开时默认展开选集面板，但允许用户单独关闭
-  useEffect(() => {
-    if (isPlaylistOpen && hasPages) {
-      setIsPagesOpen(true);
-    }
-  }, [isPlaylistOpen, hasPages, currentVideo?.id]);
-
-  // 播放器关闭后重置面板状态，避免下次播放时残留展开
-  useEffect(() => {
-    if (!currentVideo) {
-      setIsPagesOpen(false);
-      setIsSeasonOpen(false);
-    }
-  }, [currentVideo]);
-
   const seasonEpisodes = useMemo(
     () =>
       currentVideo
@@ -82,13 +68,63 @@ const PlayBar: React.FC = () => {
     [currentVideo],
   );
 
-  // 从合集面板选择某一集：只播放选中的这一集，不改变播放列表
+  const hasSeason = seasonEpisodes.length > 0;
+  const hasEpisodes = hasPages || hasSeason;
+
+  const currentSeasonIndex = useMemo(() => {
+    if (!currentVideo || seasonEpisodes.length === 0) return -1;
+    return seasonEpisodes.findIndex(
+      (episode) =>
+        (episode.bvid && episode.bvid === currentVideo.bvid) ||
+        episode.id === currentVideo.id,
+    );
+  }, [seasonEpisodes, currentVideo]);
+
+  // 播放列表打开时默认展开选集面板，但允许用户单独关闭
+  useEffect(() => {
+    if (!hasEpisodes) {
+      setEpisodesOpen(false);
+      return;
+    }
+    if (isPlaylistOpen) {
+      setEpisodesOpen(true);
+    }
+  }, [isPlaylistOpen, hasEpisodes, currentVideo?.id, setEpisodesOpen]);
+
+  // 播放器关闭后重置面板状态，避免下次播放时残留展开
+  useEffect(() => {
+    if (!currentVideo) {
+      setEpisodesOpen(false);
+    }
+  }, [currentVideo, setEpisodesOpen]);
+
+  // 从选集面板选择某一集：只播放选中的这一集，不改变播放列表
   const handlePlaySeasonEpisode = (index: number) => {
     const episode = seasonEpisodes[index];
     if (!episode) return;
     const season = currentVideo?.ugc_season;
     setCurrentVideo({ ...episode, ugc_season: season || undefined });
-    setIsSeasonOpen(false);
+  };
+
+  // 播放列表条目中的多P/多集信息统一展示
+  const getEpisodeMeta = (video: BilibiliListItem) => {
+    const parts: string[] = [];
+    if (video.pages && video.pages.length > 1) {
+      parts.push(
+        video.is_bangumi
+          ? `${video.pages.length} 集`
+          : `${video.pages.length} 分P`,
+      );
+    }
+    if (video.ugc_season) {
+      const seasonCount = flattenSeasonEpisodes(video.ugc_season, video).length;
+      parts.push(
+        seasonCount > 0
+          ? `合集：${video.ugc_season.title}（${seasonCount} 集）`
+          : `合集：${video.ugc_season.title}`,
+      );
+    }
+    return parts.join(" · ");
   };
 
   const videoRef = useRef<Artplayer | null>(null);
@@ -588,20 +624,9 @@ const PlayBar: React.FC = () => {
                           <div className="playbar-playlist-item-author">
                             {video.owner.name}
                           </div>
-                          {(video.pages && video.pages.length > 1) ||
-                          video.ugc_season ? (
+                          {getEpisodeMeta(video) ? (
                             <div className="playbar-playlist-item-episodes">
-                              {video.pages && video.pages.length > 1
-                                ? `${video.pages.length} 分P`
-                                : ""}
-                              {video.pages &&
-                              video.pages.length > 1 &&
-                              video.ugc_season
-                                ? " · "
-                                : ""}
-                              {video.ugc_season
-                                ? `合集：${video.ugc_season.title}`
-                                : ""}
+                              {getEpisodeMeta(video)}
                             </div>
                           ) : null}
                         </div>
@@ -627,88 +652,106 @@ const PlayBar: React.FC = () => {
           )}
         </AnimatePresence>
 
-        {/* 选集面板：由分P按钮 / 面板关闭按钮单独控制显隐 */}
-        {isPagesOpen && currentVideo && currentVideo.pages && currentVideo.pages.length > 1 && (
+        {/* 选集面板：分P 与 合集(多集) 统一展示 */}
+        {isEpisodesOpen && currentVideo && hasEpisodes && (
           <div className="playbar-pages-panel">
             <div className="playbar-pages-header">
-              <span className="playbar-pages-title">
-                选集 ({currentVideo.pages.length})
-                {currentP &&
-                  (currentVideo.is_bangumi
-                    ? ` · 第 ${currentP.page} 集`
-                    : ` · 当前 P${currentP.page}`)}
+              <span
+                className="playbar-pages-title"
+                title={
+                  hasSeason
+                    ? `合集：${currentVideo.ugc_season?.title || "选集"}`
+                    : undefined
+                }
+              >
+                选集 (
+                {hasSeason
+                  ? seasonEpisodes.length
+                  : currentVideo.pages?.length || 0}
+                )
+                {hasSeason
+                  ? currentSeasonIndex >= 0 &&
+                    ` · 当前 第 ${currentSeasonIndex + 1} 集`
+                  : currentP &&
+                    (currentVideo.is_bangumi
+                      ? ` · 当前 第 ${currentP.page} 集`
+                      : ` · 当前 P${currentP.page}`)}
               </span>
               <span
                 style={{ cursor: "pointer", marginLeft: "auto", padding: "0 4px" }}
-                onClick={() => setIsPagesOpen(false)}
+                onClick={() => setEpisodesOpen(false)}
                 title="关闭选集面板"
               >
                 <CloseOutlined />
               </span>
             </div>
-            <div className="playbar-pages-content">
-              {currentVideo.pages.map((page, index) => (
-                <div
-                  key={`${page.cid}-${index}`}
-                  className={`playbar-page-item ${currentVideo.cid === page.cid ? "active" : ""}`}
-                  onClick={() => {
-                    setCurrentVideo({
-                      ...currentVideo,
-                      cid: page.cid,
-                      progress: 0,
-                      // 番剧/影视分集需要同步 bvid 与 ep_id，才能请求对应剧集的播放地址
-                      ...(page.bvid ? { bvid: page.bvid } : {}),
-                      ...(page.ep_id ? { bangumi_ep_id: page.ep_id } : {}),
-                      ...(currentVideo.is_bangumi && page.part
-                        ? { title: page.part }
-                        : {}),
-                    });
-                  }}
-                  title={page.part}
-                >
-                  <span className="page-num">
-                    {currentVideo.is_bangumi ? index + 1 : `P${page.page}`}
-                  </span>
-                  <span className="page-part" title={page.part}>{page.part}</span>
+            {hasSeason && (
+              <>
+                {hasPages && (
+                  <div className="playbar-pages-group-title">
+                    合集 · {currentVideo.ugc_season?.title || "选集"} (
+                    {seasonEpisodes.length})
+                  </div>
+                )}
+                <div className="playbar-pages-content">
+                  {seasonEpisodes.map((episode, index) => (
+                    <div
+                      key={`${episode.bvid}-${index}`}
+                      className={`playbar-page-item ${
+                        currentSeasonIndex === index ? "active" : ""
+                      }`}
+                      onClick={() => handlePlaySeasonEpisode(index)}
+                      title={episode.title}
+                    >
+                      <span className="page-num">{index + 1}</span>
+                      <span className="page-part" title={episode.title}>
+                        {episode.title}
+                      </span>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* 合集选集面板 */}
-        {isSeasonOpen && seasonEpisodes.length > 0 && (
-          <div className="playbar-pages-panel playbar-season-panel">
-            <div className="playbar-pages-header">
-              <span className="playbar-pages-title">
-                合集 · {currentVideo?.ugc_season?.title || "选集"} (
-                {seasonEpisodes.length})
-              </span>
-              <span
-                style={{ cursor: "pointer", marginLeft: "auto", padding: "0 4px" }}
-                onClick={() => setIsSeasonOpen(false)}
-                title="关闭合集面板"
-              >
-                <CloseOutlined />
-              </span>
-            </div>
-            <div className="playbar-pages-content">
-              {seasonEpisodes.map((episode, index) => (
-                <div
-                  key={`${episode.bvid}-${index}`}
-                  className={`playbar-page-item ${
-                    currentVideo?.bvid === episode.bvid ? "active" : ""
-                  }`}
-                  onClick={() => handlePlaySeasonEpisode(index)}
-                  title={episode.title}
-                >
-                  <span className="page-num">{index + 1}</span>
-                  <span className="page-part" title={episode.title}>
-                    {episode.title}
-                  </span>
+              </>
+            )}
+            {hasPages && (
+              <>
+                {hasSeason && (
+                  <div className="playbar-pages-group-title">
+                    分P ({currentVideo.pages?.length || 0})
+                  </div>
+                )}
+                <div className="playbar-pages-content">
+                  {currentVideo.pages?.map((page, index) => (
+                    <div
+                      key={`${page.cid}-${index}`}
+                      className={`playbar-page-item ${
+                        currentVideo.cid === page.cid ? "active" : ""
+                      }`}
+                      onClick={() => {
+                        setCurrentVideo({
+                          ...currentVideo,
+                          cid: page.cid,
+                          progress: 0,
+                          // 番剧/影视分集需要同步 bvid 与 ep_id，才能请求对应剧集的播放地址
+                          ...(page.bvid ? { bvid: page.bvid } : {}),
+                          ...(page.ep_id ? { bangumi_ep_id: page.ep_id } : {}),
+                          ...(currentVideo.is_bangumi && page.part
+                            ? { title: page.part }
+                            : {}),
+                        });
+                      }}
+                      title={page.part}
+                    >
+                      <span className="page-num">
+                        {currentVideo.is_bangumi ? index + 1 : `P${page.page}`}
+                      </span>
+                      <span className="page-part" title={page.part}>
+                        {page.part}
+                      </span>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              </>
+            )}
           </div>
         )}
 
@@ -831,37 +874,19 @@ const PlayBar: React.FC = () => {
             {isPlaying ? <PauseOutlined /> : <CaretRightOutlined />}
           </Button>
 
-          {seasonEpisodes.length > 0 && (
+          {hasEpisodes && (
             <Button
-              color={isSeasonOpen ? "primary" : "default"}
+              color={isEpisodesOpen ? "primary" : "default"}
               variant="filled"
-              onClick={() => {
-                setIsSeasonOpen((open) => !open);
-                setIsPagesOpen(false);
-              }}
-              title={`合集 (${seasonEpisodes.length})`}
-              shape="circle"
-            >
-              <PlaySquareOutlined />
-            </Button>
-          )}
-
-          {hasPages && (
-            <Button
-              color={isPagesOpen ? "primary" : "default"}
-              variant="filled"
-              onClick={() => {
-                setIsPagesOpen((open) => !open);
-                setIsSeasonOpen(false);
-              }}
+              onClick={toggleEpisodesOpen}
               title={
-                currentVideo?.is_bangumi
-                  ? `选集 (${currentP?.page || 1}/${currentVideo?.pages?.length || 0})`
-                  : `分P选集 (${currentP ? `P${currentP.page}` : ""}/${currentVideo?.pages?.length || 0})`
+                isEpisodesOpen
+                  ? "隐藏选集"
+                  : `选集 (${hasSeason ? seasonEpisodes.length : currentVideo?.pages?.length || 0})`
               }
               shape="circle"
             >
-              <OrderedListOutlined />
+              {hasSeason ? <PlaySquareOutlined /> : <OrderedListOutlined />}
             </Button>
           )}
 

@@ -102,6 +102,9 @@ function App() {
 
   //   const { addListToPlaylist } = usePlayerStore();
   const isPlaylistOpen = usePlayerStore((state) => state.isPlaylistOpen);
+  const isEpisodesOpen = usePlayerStore((state) => state.isEpisodesOpen);
+  // 只要播放列表或选集面板任意一个展开，就保留全屏阴影，点击阴影仅收起面板并继续播放
+  const isPanelOpen = isPlaylistOpen || isEpisodesOpen;
 
   // 收藏夹 Tab 逻辑 Hook
   const {
@@ -214,8 +217,9 @@ function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && usePlayerStore.getState().isPlaylistOpen) {
-        usePlayerStore.getState().closePlayer();
+      const state = usePlayerStore.getState();
+      if (e.key === "Escape" && (state.isPlaylistOpen || state.isEpisodesOpen)) {
+        state.closePanels();
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -224,19 +228,12 @@ function App() {
 
   return (
     <div
-      className={`bilibili-app ${isPlaylistOpen ? "playlist-open" : ""} float-${floatLayout}`}
+      className={`bilibili-app ${isPanelOpen ? "panel-open" : ""} float-${floatLayout}`}
     >
-      {isPlaylistOpen && (
+      {isPanelOpen && (
         <div
           className="bilibili-playlist-backdrop"
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 1080,
-            background: "rgba(0, 0, 0, 0.65)",
-            cursor: "pointer",
-          }}
-          onClick={() => usePlayerStore.getState().closePlayer()}
+          onClick={() => usePlayerStore.getState().closePanels()}
         />
       )}
       {/* 顶部导航栏 */}
