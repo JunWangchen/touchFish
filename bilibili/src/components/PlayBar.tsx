@@ -562,8 +562,8 @@ const PlayBar: React.FC = () => {
     <>
       <div
         className={`playbar playbar-expanded ${
-          isPlaylistOpen ? "playbar-playlist-open" : ""
-        } ${!currentVideo ? "playbar-no-video" : ""}`}
+          !currentVideo ? "playbar-no-video" : ""
+        }`}
       >
         <AnimatePresence>
           {isPlaylistOpen && (

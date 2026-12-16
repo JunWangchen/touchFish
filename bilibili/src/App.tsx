@@ -100,7 +100,6 @@ function App() {
     liveTabsData,
   } = useBilibiliAction();
 
-  //   const { addListToPlaylist } = usePlayerStore();
   const isPlaylistOpen = usePlayerStore((state) => state.isPlaylistOpen);
   const isEpisodesOpen = usePlayerStore((state) => state.isEpisodesOpen);
   // 只要播放列表或选集面板任意一个展开，就保留全屏阴影，点击阴影仅收起面板并继续播放

@@ -18,8 +18,6 @@ interface PlayerState {
   isPlaylistOpen: boolean;
   // 选集面板是否展开（分P / 合集）
   isEpisodesOpen: boolean;
-  // 播放条是否展开
-  isExpanded: boolean;
   // 弹幕是否打开
   isDanmakuOpen: boolean;
 
@@ -30,7 +28,6 @@ interface PlayerState {
   togglePlay: () => void;
   setPlaylist: (list: BilibiliListItem[]) => void;
   addToPlaylist: (video: BilibiliListItem) => void;
-  addListToPlaylist: (list: BilibiliListItem[]) => void;
   replacePlaylistAndPlay: (list: BilibiliListItem[]) => void;
   removeFromPlaylist: (id: number) => void;
   clearPlaylist: () => void;
@@ -41,7 +38,6 @@ interface PlayerState {
   setEpisodesOpen: (open: boolean) => void;
   closePanels: () => void;
   closePlayer: () => void;
-  toggleExpand: () => void;
   toggleDanmakuOpen: () => void;
   playNext: () => void;
   playPrev: () => void;
@@ -56,7 +52,6 @@ export const usePlayerStore = create<PlayerState>()(
       playlist: [],
       isPlaylistOpen: false,
       isEpisodesOpen: false,
-      isExpanded: false,
       isDanmakuOpen: true,
 
       setCurrentVideo: (video) =>
@@ -83,20 +78,6 @@ export const usePlayerStore = create<PlayerState>()(
           };
         }),
 
-      addListToPlaylist: (list) =>
-        set((state) => {
-          // 过滤掉已经在播放列表中的视频，只入队不自动播放
-          const newVideos = list.filter(
-            (video) => !state.playlist.some((v) => v.id === video.id),
-          );
-          return {
-            playlist: newVideos.length
-              ? [...state.playlist, ...newVideos]
-              : state.playlist,
-            isPlaylistOpen: true,
-          };
-        }),
-
       removeFromPlaylist: (id) =>
         set((state) => {
           const newPlaylist = state.playlist.filter((v) => v.id !== id);
@@ -107,7 +88,6 @@ export const usePlayerStore = create<PlayerState>()(
               playlist: [],
               currentVideo: null,
               isPlaying: false,
-              isExpanded: false,
               isPlaylistOpen: false,
               isEpisodesOpen: false,
               videoUrl: null,
@@ -136,7 +116,6 @@ export const usePlayerStore = create<PlayerState>()(
           playlist: [],
           currentVideo: null,
           isPlaying: false,
-          isExpanded: false,
           isPlaylistOpen: false,
           isEpisodesOpen: false,
           videoUrl: null,
@@ -171,13 +150,7 @@ export const usePlayerStore = create<PlayerState>()(
           videoUrl: null,
           isPlaylistOpen: false,
           isEpisodesOpen: false,
-          isExpanded: false,
         }),
-
-      toggleExpand: () =>
-        set((state) => ({
-          isExpanded: !state.isExpanded,
-        })),
 
       toggleDanmakuOpen: () =>
         set((state) => ({
@@ -229,7 +202,6 @@ export const usePlayerStore = create<PlayerState>()(
           playlist: list,
           currentVideo: list.length > 0 ? list[0] : null,
           isPlaying: list.length > 0,
-          isExpanded: true, // 自动展开播放器以显示视频
         }),
 
       playPrev: () => {
@@ -288,7 +260,6 @@ export const usePlayerStore = create<PlayerState>()(
         isPlaying: false,
         isPlaylistOpen: false,
         isEpisodesOpen: false,
-        isExpanded: false,
       }),
     },
   ),
