@@ -4,6 +4,7 @@
 import React, { useRef, useEffect, useMemo, useCallback } from "react";
 import {
   OrderedListOutlined,
+  UnorderedListOutlined,
   CloseOutlined,
   DeleteOutlined,
   LoadingOutlined,
@@ -34,6 +35,8 @@ const PlayBar: React.FC = () => {
     isDanmakuOpen,
     togglePlay,
     closePlayer,
+    closePlaylist,
+    togglePlaylistOpen,
     toggleDanmakuOpen,
     setCurrentVideo,
     setVideoUrl,
@@ -433,12 +436,6 @@ const PlayBar: React.FC = () => {
     playNext();
   }, [playNext, setIsPlaying, reportEnded, setIgnorePause, setCurrentVideo]);
 
-  const handleCloseClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    // 关闭播放列表即关闭整个播放页
-    closePlayer();
-  };
-
 
 
   const handleArtInstance = useCallback(
@@ -559,8 +556,8 @@ const PlayBar: React.FC = () => {
                   )}
                   <Button
                     type="text"
-                    onClick={handleCloseClick}
-                    title="关闭播放列表"
+                    onClick={closePlaylist}
+                    title="隐藏播放列表"
                     shape="circle"
                   >
                     <CloseOutlined />
@@ -865,6 +862,22 @@ const PlayBar: React.FC = () => {
               shape="circle"
             >
               <OrderedListOutlined />
+            </Button>
+          )}
+
+          {playlist.length > 0 && (
+            <Button
+              color={isPlaylistOpen ? "primary" : "default"}
+              variant="filled"
+              onClick={togglePlaylistOpen}
+              title={
+                isPlaylistOpen
+                  ? `隐藏播放列表 (${playlist.length})`
+                  : `打开播放列表 (${playlist.length})`
+              }
+              shape="circle"
+            >
+              <UnorderedListOutlined />
             </Button>
           )}
 
