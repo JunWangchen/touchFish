@@ -6,7 +6,6 @@ import {
   Button,
   Input,
   Form,
-  List,
   Empty,
   Divider,
   Card,
@@ -21,10 +20,8 @@ import type {
   BilibiliOwner,
   BilibiliSearchUserItem,
   BilibiliBangumiSearchItem,
-  BilibiliListItem,
 } from "../types/bilibili";
 import useBilibiliAction from "../hooks/useBilibiliAction";
-import { usePlayerStore } from "../store/player";
 import VideoCard from "./VideoCard";
 import BangumiCard from "./BangumiCard";
 
@@ -66,7 +63,6 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
   >([]);
   const { searchBilibili, searchMediaFt, addToWatchLater } =
     useBilibiliAction();
-  const { addToPlaylist, setCurrentVideo } = usePlayerStore();
 
   const handleSearch = useCallback(
     async ({ keyword }: { keyword: string }) => {
@@ -158,16 +154,6 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
     setBangumiResults([]);
     setLoading(false);
   }, [form, onClose]);
-
-  // 搜索结果点击播放：加入播放列表、开始播放并进入播放列表播放页
-  const handlePlayFromSearch = useCallback(
-    (video: BilibiliListItem) => {
-      addToPlaylist(video);
-      setCurrentVideo(video);
-      closeFunc();
-    },
-    [addToPlaylist, setCurrentVideo, closeFunc]
-  );
 
   // 将搜索结果转换为 VideoCard 需要的格式
   const convertToListItem = (item: BilibiliSearchVideoItem) => {
@@ -436,47 +422,44 @@ const SearchDrawer: React.FC<SearchDrawerProps> = ({
               <Divider orientation="left" plain>
                 番剧 / 影视
               </Divider>
-              <List
-                dataSource={bangumiResults}
-                renderItem={(item) => (
+              <div className="video-grid">
+                {bangumiResults.map((item) => (
                   <motion.div
                     key={item.season_id || item.media_id || item.title}
                     initial={{ opacity: 0, y: 20 }}
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true }}
                     transition={{ duration: 0.4 }}
-                    style={{ marginBottom: 12 }}
                   >
                     <BangumiCard item={convertBangumiToListItem(item)} />
                   </motion.div>
-                )}
-              />
+                ))}
+              </div>
             </>
           )}
 
-          <List
-            dataSource={searchResults}
-            renderItem={(item) => (
-              <motion.div
-                key={item.id}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.4 }}
-                style={{ marginBottom: 12 }}
-              >
-                <VideoCard
-                  item={convertToListItem(item)}
-                  onGetPlayUrl={onGetPlayUrl}
-                  onGetLivePlayUrl={onGetLivePlayUrl}
-                  onGetDanmaku={onGetDanmaku}
-                  onAddToWatchLater={addToWatchLater}
-                  onUserClick={onUserClick}
-                  onPlayClick={handlePlayFromSearch}
-                />
-              </motion.div>
-            )}
-          />
+          {searchResults.length > 0 && (
+            <div className="video-grid">
+              {searchResults.map((item) => (
+                <motion.div
+                  key={item.id}
+                  initial={{ opacity: 0, y: 20 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ duration: 0.4 }}
+                >
+                  <VideoCard
+                    item={convertToListItem(item)}
+                    onGetPlayUrl={onGetPlayUrl}
+                    onGetLivePlayUrl={onGetLivePlayUrl}
+                    onGetDanmaku={onGetDanmaku}
+                    onAddToWatchLater={addToWatchLater}
+                    onUserClick={onUserClick}
+                  />
+                </motion.div>
+              ))}
+            </div>
+          )}
         </>
       ) : (
         <Empty
